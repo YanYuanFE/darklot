@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import { ethers } from "ethers";
 import { createInstance, SepoliaConfig } from "@zama-fhe/relayer-sdk/node";
+import { abi, CUSDT, DARKLOT, FAUCET } from "../../web/src/chain/darklot.ts";
 import {
   botBid,
   botScout,
@@ -22,12 +23,7 @@ import {
 } from "../../web/src/game/engine.ts";
 
 const RPC = process.env.RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com";
-const deployment = JSON.parse(fs.readFileSync(new URL("../deployments/sepolia/DarkLot.json", import.meta.url), "utf8"));
-const GAME: string = process.env.GAME ?? deployment.address;
-const CUSDT: string = deployment.args[0];
-const FAUCET: string = JSON.parse(
-  fs.readFileSync(new URL("../deployments/sepolia/CUSDTFaucet.json", import.meta.url), "utf8"),
-).address;
+const GAME = process.env.GAME ?? DARKLOT;
 const RESTOCK = 10; // tickets bought at a time: one faucet drip of 10 cUSDT
 const TICKET_PRICE = 1_000_000n;
 const KEYS_FILE = process.env.BOT_KEYS;
@@ -45,7 +41,7 @@ const BOT_PERSONAS: Persona[] = [PERSONAS.nit, PERSONAS.balanced, PERSONAS.mania
 
 const provider = new ethers.JsonRpcProvider(RPC);
 const wallets = (JSON.parse(fs.readFileSync(KEYS_FILE, "utf8")) as string[]).map((k) => new ethers.Wallet(k, provider));
-const game = new ethers.Contract(GAME, deployment.abi, provider);
+const game = new ethers.Contract(GAME, abi, provider);
 const scoutView = new ethers.Contract(GAME, ["function seatScouts(uint256,uint8) view returns (uint8[3])"], provider);
 const scoutTools = await scoutView.seatScouts(0, 0).then(() => true, (error: unknown) => {
   if (ethers.isError(error, "CALL_EXCEPTION")) return false; // earlier Sepolia deployment

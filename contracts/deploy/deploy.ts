@@ -32,7 +32,8 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
     from: deployer,
     log: true,
     args: [cusdt],
-    gasLimit: 40_000_000, // Sepolia charges ~1,500 gas per byte of initcode: ~34M here vs ~3.8M locally
+    // Sepolia's initcode costs vary with contract size. Estimate the current artifact and allow some headroom.
+    estimateGasExtra: sepolia ? 1_000_000 : undefined,
     ...fees,
   });
 

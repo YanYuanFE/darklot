@@ -1,6 +1,6 @@
 # DarkLot TODO
 
-> 截止：2026-12-14 23:59 AoE · 更新：2026-11-27
+> 截止：2026-12-14 23:59 AoE · 更新：2026-12-03
 > 规则以 [DESIGN.md](DESIGN.md) v0.2 为准。原排期 W2（合约）已落后约一周，下面按剩余 17 天重排。
 
 ## 已完成
@@ -31,7 +31,8 @@
 - [x] 封仓：加密随机生成货物、赝品、外观品质、底价、角色情报
 - [x] 打探：掂量、撬缝、盯梢（授权与密文比较）
 - [x] 新版情报道具：稀货估价、随机抽检、宝光双鉴。合约与客户端本地验证通过
-- [ ] 新道具版本部署到 Sepolia，刷新前端 ABI 后跑完整对局
+- [x] 新道具版本部署到 Sepolia，刷新前端与机器人共用的地址和 ABI，跑通完整对局
+  - 桌 2 用浏览器和 3 个机器人跑满三轮，依次验证随机抽检、宝光双鉴、稀货估价。第 3 轮以 380 筹码成交，整仓价值 128。[结算交易](https://sepolia.etherscan.io/tx/0x384f9a6fb95f7ffab0dc9df03cc8a2d5dc29efcf4ce138d35b1fb593769e29cd)
 - [x] 每轮结算：最高 / 次高 / 领先者、倍数且过底价、私有反馈、公共线索
 - [x] 开仓与清算：公开解密 + `FHE.checkSignatures`，金库计数，累计拍卖收益
 - [x] 超时推进：任何人可调用
@@ -41,7 +42,8 @@
 ## 阶段 2：上链联调（12/04 – 12/08）
 
 - [x] Sepolia 部署，链上复测 HCU
-  - 当前合约 `0xC3A979eD72745D5CFAF16BfA11B654848E1D9CCa`（cUSDT 门票 + 赛季记分 + owner 提款），水龙头 `0xC7f2c2478255678DC4162ADcF62e0A72FCDc320b`；`0xE064…3Ca5`（无提款）、`0xb32A…17F0`（筹码门票）、`0x68D8…1697`（单队列）和 `0x00d2…024B`（60 秒窗口）已弃用
+  - 当前合约 `0xF1ABb5328a579ecD68206046B4A42a9942b46613`（新版道具、cUSDT 门票、赛季记分、owner 提款），沿用水龙头 `0xC7f2c2478255678DC4162ADcF62e0A72FCDc320b`。[部署交易](https://sepolia.etherscan.io/tx/0xa45930da826d681aa1c3259279af35d28164178c83581bde4b04b3ed01a08849)
+  - `0xC3A9…D9CCa`（旧道具）、`0xE064…3Ca5`（无提款）、`0xb32A…17F0`（筹码门票）、`0x68D8…1697`（单队列）和 `0x00d2…024B`（60 秒窗口）已弃用
 - [x] 机器人进程：3 个钱包补位、随机选角色、解密自己的情报出价、代调 `closeRound` / `finalizeRound`
   - `contracts/scripts/bot.ts`，运行：`BOT_KEYS=keys.json node scripts/bot.ts`；`scripts/join.ts` 用部署地址扮演真人入座
 - [x] 前端接链：RainbowKit + wagmi + relayer SDK（web 版）；未连钱包是本地练习桌，连上 Sepolia 是链上桌
