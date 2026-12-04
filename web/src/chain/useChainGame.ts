@@ -1,0 +1,413 @@
+// On-chain game loop: polls the DarkLot table the connected wallet sits at, decrypts what it may know, and maps it to
+// the same Game shape the prototype UI renders. Scouts are queued with join / bid and answered before the next round.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { encodeAbiParameters, parseAbi, parseEventLogs, zeroHash, type Address, type Hex } from 'viem'
+import { useAccount, usePublicClient, useWalletClient } from 'wagmi'
+import { sepolia } from 'wagmi/chains'
+import { FEE_PCT, ROLES, ROUNDS, SLOTS, decodeScout, emptyIntel, scoutId, type Item, type Role, type Tier } from '@/game/engine.ts'
+import { NOTE, describe, describeTier, feedbackText, type Game, type Note, type ScoutKind } from '@/game/useGame.ts'
+import { abi, CUSDT, DARKLOT, FAUCET } from './darklot.ts'
+import { ensureAuth, encrypt16, encrypt64, fhe, hasAuth, publicDecrypt, userDecrypt } from './fhe.ts'
+import { t } from '../i18n.ts'
+
+// The join that fills a table also seals the lot (12-14M gas on Sepolia, worst case untested). Any join can be that one when
+// others join at the same time, so it never relies on estimateGas; only the gas actually used is charged.
+const JOIN_GAS = 30_000_000n
+const RECENT = 10n // tables back from tableCount (both modes) to look for our seat
+const POLL_MS = 4000
+const REVEAL_MS = 450
+const [SEATING, BIDDING, RESOLVING, DONE] = [0, 1, 2, 3]
+const [EYE, COUNTER, SCAVENGER, RUNNER, OWL, APPRAISER, INFORMANT] = [0, 1, 2, 3, 4, 5, 6]
+export const MODES = { bots: 0, pvp: 1 } as const
+export type ChainMode = keyof typeof MODES
+const short = (a: Address) => `${a.slice(0, 6)}…${a.slice(-4)}`
+export const RELIEF_BELOW = 400 // DESIGN §6.1: one stake
+export const TICKET_PRICE = 1_000_000n // 1 cUSDT (6 decimals)
+const tokenAbi = parseAbi(['function confidentialTransferAndCall(address to, bytes32 amount, bytes proof, bytes data) returns (bytes32)'])
+const faucetAbi = parseAbi(['function drip()'])
+const balanceAbi = parseAbi(['function confidentialBalanceOf(address) view returns (bytes32)'])
+const scoutAbi = parseAbi(['function seatScouts(uint256 id, uint8 seat) view returns (uint8[3])'])
+
+/** Art index for an item, inverted from the contract's value formulas (same as engine.ts makeItem). */
+function kindOf(tier: Tier, value: number, fake: boolean) {
+  if (tier === 0) return (value - 1) >> 1
+  if (tier === 1) return (value - 10) >> 2
+  if (tier === 2) return fake ? (value - 6) >> 1 : ((value - 30) / 2) >> 2
+  return fake ? (value - 20) >> 2 : ((value - 100) / 4) >> 2
+}
+const toItem = (tier: unknown, value: unknown, fake: unknown): Item => {
+  const t = Number(tier) as Tier
+  return { tier: t, value: Number(value), fake: fake === true, kind: kindOf(t, Number(value), fake === true) }
+}
+const COVERED: Item = { tier: 0, value: 0, fake: false, kind: 0 }
+
+type Snapshot = {
+  balance: number
+  registered: boolean
+  tickets: number
+  cusdt?: bigint // micro-cUSDT; undefined until the user has a decryption permit
+  waiting: Record<ChainMode, number> // seats taken at each mode's open table
+  game: Game | null
+  tableId?: bigint
+  mode?: ChainMode
+  scoutTools: boolean
+}
+
+export function useChainGame() {
+  const { address: user } = useAccount()
+  const client = usePublicClient({ chainId: sepolia.id })
+  const { data: wallet } = useWalletClient({ chainId: sepolia.id })
+  const [snap, setSnap] = useState<Snapshot | null>(null)
+  const [dismissed, setDismissed] = useState<bigint>()
+  const [choice, setChoice] = useState<{ kind: ScoutKind; user: Address; tableId: bigint; round: number }>()
+  const [opened, setOpened] = useState({ id: -1n, n: 0 })
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const inFlight = useRef(false)
+  const lastBlock = useRef(0n)
+
+  /** `early` gets the table state before the (slow, relayer-bound) decryption, so the timer and bid form show at once. */
+  async function load(user: Address, early: (s: Snapshot) => void): Promise<Snapshot> {
+    if (!client || !wallet) throw new Error('wallet not ready')
+    // Every read in one poll is pinned to one block: the public RPC load-balances across nodes that can lag each other,
+    // by minutes at times. The block never goes backwards; a node that lacks it fails this poll and the next one retries.
+    const latest = await client.getBlockNumber({ cacheTime: 0 })
+    const blockNumber = latest > lastBlock.current ? latest : lastBlock.current
+    lastBlock.current = blockNumber
+    const c = { address: DARKLOT, abi } as const
+    const [openBots, openPvp, count, balance, registered, tickets] = await client.multicall({
+      allowFailure: false,
+      blockNumber,
+      contracts: [
+        { ...c, functionName: 'openTable', args: [0n] },
+        { ...c, functionName: 'openTable', args: [1n] },
+        { ...c, functionName: 'tableCount' },
+        { ...c, functionName: 'balanceOf', args: [user] },
+        { ...c, functionName: 'registered', args: [user] },
+        { ...c, functionName: 'tickets', args: [user] },
+      ],
+    })
+    const [balanceH, [scoutSupport]] = await Promise.all([
+      client.readContract({ address: CUSDT, abi: balanceAbi, functionName: 'confidentialBalanceOf', args: [user], blockNumber }),
+      client.multicall({
+        blockNumber,
+        contracts: [{ address: DARKLOT, abi: scoutAbi, functionName: 'seatScouts', args: [0n, 0] }],
+      }),
+    ])
+    const cusdt = balanceH === zeroHash ? 0n : hasAuth(user) ? ((await userDecrypt(wallet, user, [balanceH], CUSDT))(balanceH) as bigint) : undefined
+    const ids: bigint[] = []
+    for (let id = count - 1n; id >= 0n && id + RECENT >= count; id--) ids.push(id)
+    for (const id of [openBots, openPvp]) if (!ids.includes(id)) ids.push(id)
+    const infos = await client.multicall({
+      allowFailure: false,
+      blockNumber,
+      contracts: ids.map((id) => ({ ...c, functionName: 'tableInfo' as const, args: [id] as const })),
+    })
+    const seatCalls = ids.flatMap((id, k) =>
+      Array.from({ length: infos[k][3] }, (_, s) => ({ ...c, functionName: 'seatInfo' as const, args: [id, s] as const })),
+    )
+    const seatRows = await client.multicall({ allowFailure: false, blockNumber, contracts: seatCalls })
+    let at = 0
+    const tables = ids.map((id, k) => ({ id, info: infos[k], seats: seatRows.slice(at, (at += infos[k][3])) }))
+    const seatedAt = (id: bigint) => infos[ids.indexOf(id)][3]
+    const base = {
+      balance: Number(balance), registered, tickets, cusdt, scoutTools: scoutSupport.status === 'success',
+      waiting: { bots: seatedAt(openBots), pvp: seatedAt(openPvp) },
+    }
+    const mine = tables.find((t) => t.seats.some(([p]) => p.toLowerCase() === user.toLowerCase()))
+    if (!mine || mine.id === dismissed) return { ...base, game: null }
+
+    const { id, info, seats } = mine
+    const [mode, phase, infoRound, seated, deadline, winner, sold, price, value] = info
+    const tableMode: ChainMode = mode === MODES.pvp ? 'pvp' : 'bots'
+    const me = seats.findIndex(([p]) => p.toLowerCase() === user.toLowerCase())
+    const myRole = seats[me][1]
+    const round = Math.max(1, infoRound)
+    const reveals = base.scoutTools && phase !== SEATING
+      ? await client.readContract({ address: DARKLOT, abi: scoutAbi, functionName: 'seatScouts', args: [id, me], blockNumber })
+      : []
+    const answered = reveals.slice(0, round).flatMap((code, index) => {
+      const detail = decodeScout(code)
+      return detail ? [{ ...detail, round: index + 1 }] : []
+    })
+    const game: Game = {
+      lot: Array.from({ length: SLOTS }, () => COVERED),
+      reserve: 0,
+      seats: seats.map(([player, role], s) => ({
+        name: s === me ? NOTE.you : short(player),
+        kind: s === me ? 'you' : 'balanced',
+        role: ROLES[role] as Role,
+      })),
+      me,
+      intels: seats.map(emptyIntel),
+      bids: seats.map(() => 0),
+      round,
+      phase: phase === SEATING ? 'seating' : phase === BIDDING ? (seats[me][2] ? 'waiting' : 'bidding') : phase === RESOLVING ? 'resolving' : 'opening',
+      used: answered.map((r) => r.kind),
+      scouted: round === ROUNDS,
+      notes: [],
+      opened: 0,
+      sealed: seats.map(([, , b]) => b),
+      deadline: Number(deadline),
+      seated,
+    }
+    if (phase === SEATING) return { ...base, game, tableId: id, mode: tableMode }
+    if (phase !== DONE) early({ ...base, game, tableId: id, mode: tableMode }) // an opened lot waits for its public values
+
+    // Sealed: read every handle this seat may care about in one go.
+    const [[lotH, slots, seatH], items] = await Promise.all([
+      client.multicall({
+        allowFailure: false,
+      blockNumber,
+        contracts: [
+          { ...c, functionName: 'lotHandles', args: [id] },
+          { ...c, functionName: 'lotSlots', args: [id] },
+          { ...c, functionName: 'seatHandles', args: [id, me] },
+        ],
+      }),
+      client.multicall({
+        allowFailure: false,
+      blockNumber,
+        contracts: Array.from({ length: SLOTS }, (_, s) => ({ ...c, functionName: 'itemHandles' as const, args: [id, s] as const })),
+      }),
+    ])
+    const [scrapH, rarePlusH, maxTierH, lowH, fakeCountH, , reserveH] = lotH
+    const [runnerStart, clue1, clue2] = slots
+    const [bidH, scoutH, feedbackH] = seatH
+    const done = phase === DONE
+    const tierH = (s: number) => items[s][0]
+
+    // Public handles
+    const pub: Hex[] = [scrapH]
+    if (round >= 2) pub.push(tierH(clue1))
+    if (round >= 3) pub.push(...items[clue2])
+    if (done) pub.push(...items.flat(), reserveH)
+    const pv = await publicDecrypt(pub)
+
+    // Private handles
+    const roleH = ({ [EYE]: maxTierH, [COUNTER]: rarePlusH, [SCAVENGER]: lowH, [APPRAISER]: fakeCountH } as Record<number, Hex>)[myRole]
+    const runnerSlots = myRole === RUNNER ? Array.from({ length: round + 1 }, (_, k) => (runnerStart + k) % SLOTS) : []
+    const owlSlots = myRole === OWL && round === ROUNDS ? Array.from({ length: SLOTS }, (_, s) => s) : []
+    const priv: Hex[] = [bidH, ...[...runnerSlots, ...owlSlots].map(tierH)]
+    if (roleH) priv.push(roleH)
+    for (const r of answered) {
+      if (r.kind === 'appraise') priv.push(scoutH[r.round - 1])
+      else if (r.kind === 'sample') priv.push(...items[r.slots[0]])
+      else priv.push(...r.slots.map(tierH))
+    }
+    for (let k = 1; k < round; k++) priv.push(feedbackH[k - 1])
+    const uv = await userDecrypt(wallet, user, priv)
+
+    // Intel and notes, rebuilt from scratch every poll.
+    const intel = game.intels[me]
+    const notes: Note[] = []
+    const note = (round: number, text: string, source: Note['source'] = 'you') => notes.push({ round, text, source })
+    intel.scrap = Number(pv(scrapH))
+    note(1, NOTE.scrap(intel.scrap), 'public')
+    if (roleH) {
+      const v = Number(uv(roleH))
+      if (myRole === EYE) note(1, NOTE.maxTier((intel.maxTier = v as Tier)))
+      if (myRole === COUNTER) note(1, NOTE.rarePlus((intel.rarePlus = v)))
+      if (myRole === SCAVENGER) note(1, NOTE.low((intel.low = v)))
+      if (myRole === APPRAISER) note(1, NOTE.fakes((intel.fakes = v)))
+    }
+    const lookTier = (s: number, r: number) => {
+      intel.tiers[s] = Number(uv(tierH(s))) as Tier
+      note(r, describeTier(s, intel.tiers[s]))
+    }
+    runnerSlots.forEach((s, k) => lookTier(s, Math.max(1, k)))
+    owlSlots.filter((s) => !runnerSlots.includes(s)).forEach((s) => lookTier(s, ROUNDS))
+    for (const r of answered) {
+      if (r.kind === 'appraise') note(r.round, NOTE.rareValue((intel.rareValue = Number(uv(scoutH[r.round - 1])))))
+      else if (r.kind === 'sample') {
+        const s = r.slots[0]
+        const it = toItem(...(items[s].map(uv) as [unknown, unknown, unknown]))
+        intel.known[s] = it
+        note(r.round, describe(s, it))
+      } else r.slots.forEach((s) => lookTier(s, r.round))
+    }
+    for (let k = 1; k < round; k++) {
+      const fb = { round: k, bucket: Number(uv(feedbackH[k - 1])), buckets: myRole === INFORMANT ? 4 : 2 }
+      intel.feedback.push(fb)
+      note(k, feedbackText(fb))
+    }
+    if (round >= 2) {
+      intel.tiers[clue1] = Number(pv(tierH(clue1))) as Tier
+      note(1, describeTier(clue1, intel.tiers[clue1]), 'public')
+      game.publicTierSlot = clue1
+    }
+    if (round >= 3) {
+      intel.known[clue2] = toItem(...(items[clue2].map(pv) as [unknown, unknown, unknown]))
+      note(2, describe(clue2, intel.known[clue2]), 'public')
+      game.publicSlot = clue2
+    }
+    game.notes = notes.sort((a, b) => a.round - b.round)
+    for (const s of Object.keys(intel.known).map(Number)) game.lot[s] = intel.known[s]
+    game.bids[me] = bidH === zeroHash ? 0 : Number(uv(bidH))
+
+    if (done) {
+      game.lot = items.map((h) => toItem(...(h.map(pv) as [unknown, unknown, unknown])))
+      game.reserve = Number(pv(reserveH))
+      const net = seats.map(() => 0)
+      if (sold) net[winner] += value - Math.floor((price * (100 + FEE_PCT)) / 100) // contract floors the fee
+      game.result = { winner, price, value, sold, net, round }
+    }
+    return { ...base, game, tableId: id, mode: tableMode }
+  }
+
+  useEffect(() => {
+    if (!user || !client || !wallet) return
+    let live = true
+    const run = async () => {
+      if (inFlight.current) return
+      inFlight.current = true
+      try {
+        const s = await load(user, (e) =>
+          live && setSnap((prev) => {
+            const g = prev?.game
+            // Keep the notebook from the last full read while this round's handles decrypt.
+            const same = g && prev.tableId === e.tableId && g.phase === e.game!.phase && g.round === e.game!.round
+            return same ? prev : { ...e, game: { ...e.game!, notes: g && prev.tableId === e.tableId ? g.notes : [] } }
+          }),
+        )
+        if (live) {
+          setSnap(s)
+          setSyncError(null)
+        }
+      } catch (e) {
+        // UI boundary: show it and retry on the next poll.
+        if (live) setSyncError((e as Error).message.split('\n')[0])
+      } finally {
+        inFlight.current = false
+      }
+    }
+    run()
+    const t = setInterval(run, POLL_MS)
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+  }, [user, client, wallet, dismissed, tick])
+
+  // Opening: lift one tarp at a time once the lot is public.
+  const done = snap?.game?.result ? snap.tableId! : undefined
+  useEffect(() => {
+    if (done === undefined) return
+    if (opened.id !== done) return setOpened({ id: done, n: 0 })
+    if (opened.n > SLOTS) return
+    const t = setTimeout(() => setOpened({ id: done, n: opened.n + 1 }), REVEAL_MS)
+    return () => clearTimeout(t)
+  }, [done, opened])
+
+  const game = useMemo(() => {
+    const g = snap?.game
+    if (!g) return null
+    if (g.result) return { ...g, opened: opened.n, phase: opened.id === done && opened.n > SLOTS ? 'settled' : 'opening' } as Game
+    return g
+  }, [snap, opened, done])
+  const queued = choice && choice.user === user && choice.tableId === snap?.tableId && choice.round === game?.round
+    ? choice.kind
+    : undefined
+
+  async function send(functionName: 'join' | 'bid' | 'claimRelief' | 'leave' | 'confirmTickets', args: readonly unknown[]) {
+    if (!user || !client || !wallet) throw new Error('connect a wallet on Sepolia first')
+    const req = { address: DARKLOT, abi, functionName, args, account: user } as never
+    // 30% headroom: txs landing in the same block can use more gas than estimateGas saw.
+    const gas = await client.estimateContractGas(req) // also surfaces a revert before the wallet opens
+    const limit = functionName === 'join' ? JOIN_GAS : (gas * 13n) / 10n
+    const hash = await wallet.writeContract({ ...(req as object), gas: limit, chain: sepolia } as never)
+    const receipt = await client.waitForTransactionReceipt({ hash })
+    if (receipt.status !== 'success') throw new Error(`${functionName} reverted: ${hash}`)
+    return receipt
+  }
+
+  async function act(label: string, fn: (user: Address) => Promise<void>) {
+    if (!user) return setError('Connect a wallet first.')
+    setBusy(label)
+    setError(null)
+    try {
+      await fn(user)
+      setTick((t) => t + 1)
+    } catch (e) {
+      // UI boundary: the player sees why the transaction did not go through.
+      setError((e as { shortMessage?: string }).shortMessage ?? (e as Error).message.split('\n')[0])
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return {
+    game,
+    balance: snap?.balance,
+    registered: snap?.registered,
+    tickets: snap?.tickets,
+    cusdt: snap?.cusdt,
+    waiting: snap?.waiting,
+    tableMode: snap?.mode,
+    scoutTools: snap?.scoutTools,
+    queued,
+    busy,
+    error: error ?? syncError,
+    join: (mode: ChainMode, role: Role, scout?: ScoutKind) =>
+      act(t('Taking a seat', '正在入座'), async (user) => {
+        await ensureAuth(wallet!, user) // sign the decryption permit now, not mid-round
+        await send('join', [
+          MODES[mode], ROLES.indexOf(role as (typeof ROLES)[number]), scoutId(snap?.scoutTools ? scout : undefined), 0,
+          zeroHash, '0x',
+        ])
+      }),
+    scout: (kind: ScoutKind) => {
+      if (!user || snap?.tableId === undefined || game?.phase !== 'bidding' || !snap.scoutTools || game.scouted || game.used.includes(kind)) return
+      setChoice(queued === kind ? undefined : { kind, user, tableId: snap.tableId, round: game.round })
+    },
+    bid: (amount: number) =>
+      act(t('Sealing your bid', '正在密封出价'), async (user) => {
+        const id = snap?.tableId
+        if (id === undefined || !game) throw new Error('not seated at a table')
+        const q = snap?.scoutTools && game.round < ROUNDS ? queued : undefined
+        const enc = await encrypt16(user, [amount])
+        await send('bid', [id, enc.handles[0], zeroHash, enc.proof, scoutId(q), 0])
+        setChoice(undefined)
+      }),
+    /** Pays n cUSDT through transferAndCall, then confirms the order with its publicly decrypted `paid` flag. */
+    buyTickets: (n: number) =>
+      act(t(`Buying ${n} tickets`, `正在购买 ${n} 张门票`), async (user) => {
+        const enc = await encrypt64(CUSDT, user, BigInt(n) * TICKET_PRICE)
+        const data = encodeAbiParameters([{ type: 'uint32' }], [n])
+        const hash = await wallet!.writeContract({
+          address: CUSDT, abi: tokenAbi, functionName: 'confidentialTransferAndCall', args: [DARKLOT, enc.handle, enc.proof, data], account: user, chain: sepolia,
+        })
+        const receipt = await client!.waitForTransactionReceipt({ hash })
+        if (receipt.status !== 'success') throw new Error(`ticket payment reverted: ${hash}`)
+        const [ordered] = parseEventLogs({ abi, logs: receipt.logs, eventName: 'TicketsOrdered' })
+        const [, , paidH] = await client!.readContract({ address: DARKLOT, abi, functionName: 'purchases', args: [ordered.args.purchaseId] })
+        const res = await (await fhe()).publicDecrypt([paidH])
+        if (res.clearValues[paidH] !== true)
+          throw new Error(t(`Not enough cUSDT for ${n} tickets: nothing was taken. Get test cUSDT first.`, `cUSDT 不够买 ${n} 张门票，没有扣款。请先领取测试 cUSDT。`))
+        await send('confirmTickets', [ordered.args.purchaseId, res.abiEncodedClearValues, res.decryptionProof])
+      }),
+    /** Signs the decryption permit so the cUSDT balance (and table intel) can be read. */
+    revealCusdt: () => act(t('Signing the decryption permit', '正在签署解密授权'), (user) => ensureAuth(wallet!, user)),
+    /** Testnet faucet: 10 cUSDT in one transaction. */
+    dripCusdt: () =>
+      act(t('Getting test cUSDT', '正在领取测试 cUSDT'), async (user) => {
+        const hash = await wallet!.writeContract({ address: FAUCET, abi: faucetAbi, functionName: 'drip', account: user, chain: sepolia })
+        const receipt = await client!.waitForTransactionReceipt({ hash })
+        if (receipt.status !== 'success') throw new Error(`faucet reverted: ${hash}`)
+      }),
+    claimRelief: () => act(t('Claiming relief', '正在领取救济'), async () => void (await send('claimRelief', []))),
+    /** Hides a finished table and returns to the lobby. */
+    dismiss: () => {
+      setDismissed(snap?.tableId)
+      setChoice(undefined)
+    },
+    /** Gives up a seat before the table fills; stake and ticket come back. */
+    leaveSeat: () =>
+      act(t('Leaving the table', '正在离座'), async () => {
+        if (snap?.tableId === undefined) throw new Error('not seated at a table')
+        await send('leave', [snap.tableId])
+      }),
+  }
+}
