@@ -1,21 +1,28 @@
 import '@rainbow-me/rainbowkit/styles.css'
-import { darkTheme, getDefaultConfig, RainbowKitProvider } from '@rainbow-me/rainbowkit'
+import { connectorsForWallets, darkTheme, getDefaultConfig, RainbowKitProvider } from '@rainbow-me/rainbowkit'
+import { injectedWallet } from '@rainbow-me/rainbowkit/wallets'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { http, WagmiProvider } from 'wagmi'
-import { lang } from '@/i18n.ts'
+import { createConfig, http, WagmiProvider } from 'wagmi'
+import { lang, t } from '@/i18n.ts'
 import { sepolia } from 'wagmi/chains'
 
 export const RPC_URL: string = import.meta.env.VITE_SEPOLIA_RPC_URL ?? 'https://ethereum-sepolia-rpc.publicnode.com'
 const projectId: string | undefined = import.meta.env.VITE_WC_PROJECT_ID
-if (!projectId) throw new Error('VITE_WC_PROJECT_ID is not set (free WalletConnect project id from cloud.reown.com)')
-
-export const config = getDefaultConfig({
-  appName: 'DarkLot',
-  projectId,
-  chains: [sepolia],
+const chainConfig = {
+  chains: [sepolia] as const,
   transports: { [sepolia.id]: http(RPC_URL) },
-})
+}
+const appName = 'DarkLot'
+export const config = projectId?.trim()
+  ? getDefaultConfig({ ...chainConfig, appName, projectId })
+  : createConfig({
+      ...chainConfig,
+      connectors: connectorsForWallets(
+        [{ groupName: t('Browser wallets', '浏览器钱包'), wallets: [injectedWallet] }],
+        { appName, projectId: '' },
+      ),
+    })
 
 const queryClient = new QueryClient()
 

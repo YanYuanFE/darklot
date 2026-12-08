@@ -14,17 +14,17 @@ const PLACES = Array.from({ length: SLOTS }, (_, i) =>
   i < 4 ? { cx: 378 + i * 260, base: 668, size: 215 } : { cx: 273 + (i - 4) * 330, base: 935, size: 270 },
 )
 
-function Crate({ slot, item, tier }: { slot: number; item?: Item; tier?: Tier }) {
+function Crate({ slot, item, tier, highlight }: { slot: number; item?: Item; tier?: Tier; highlight?: string }) {
   const { cx, base, size } = PLACES[slot]
   const x = cx - size / 2
   const y = base - size * 0.95
   const label = item ? describe(slot, item) : tier !== undefined ? describeTier(slot, tier) : t(`Crate ${slot + 1}, sealed`, `${slot + 1} 号箱，未开`)
+  const quality = item?.tier ?? tier
   return (
     <g aria-label={label}>
       <title>{label}</title>
       <ellipse cx={cx} cy={base - size * 0.04} rx={size * 0.52} ry={size * 0.1} fill="#000" opacity="0.55" filter="url(#soft)" />
       <image href="/art/crate-open.png" x={x} y={y} width={size} height={size} />
-
       {item && (
         <g className="crate-contents">
           {item.tier === 3 && <ellipse cx={cx} cy={y + size * 0.3} rx={size * 0.55} ry={size * 0.45} fill="url(#relicGlow)" />}
@@ -53,6 +53,15 @@ function Crate({ slot, item, tier }: { slot: number; item?: Item; tier?: Tier })
         </text>
       </g>
 
+      {highlight && quality !== undefined && (
+        <ellipse
+          key={highlight}
+          className="crate-intel-flash"
+          cx={cx} cy={y + size * 0.38} rx={size * 0.46} ry={size * 0.38}
+          fill={TIER_COLOR[quality]} filter="url(#soft)" pointerEvents="none"
+          style={{ mixBlendMode: 'screen' }}
+        />
+      )}
       {tier !== undefined && (
         <svg x={x} y={y} width={size} height={size} viewBox="0 0 512 512" aria-hidden="true" pointerEvents="none">
           <g fill="none" stroke={TIER_COLOR[tier]} strokeLinecap="round">
@@ -66,16 +75,15 @@ function Crate({ slot, item, tier }: { slot: number; item?: Item; tier?: Tier })
   )
 }
 
-export function Scene({ game }: { game: Game | null }) {
+export function Scene({ game, highlights }: { game: Game | null; highlights?: ReadonlyMap<number, string> }) {
   const intel = game?.intels[game.me]
   const known = intel?.known ?? {}
   const opening = game?.phase === 'opening' || game?.phase === 'settled'
   const hammer = game?.phase === 'resolving'
   const crates = PLACES.map(({ cx, base, size }, slot) => {
-    const shown = game && (opening ? slot < game.opened || game.phase === 'settled' : slot in known)
-    const item = shown ? game.lot[slot] : undefined
-    const tier = opening || shown ? undefined : intel?.tiers[slot]
-    const isPublic = shown ? game?.publicSlot === slot : game?.publicTierSlot === slot
+    const item = opening ? (slot < game.opened || game.phase === 'settled' ? game.lot[slot] : undefined) : known[slot]
+    const tier = opening || item ? undefined : intel?.tiers[slot]
+    const isPublic = item ? game?.publicSlot === slot : game?.publicTierSlot === slot
     return { slot, cx, top: base - size * 0.95, item, tier, isPublic }
   })
 
@@ -98,7 +106,9 @@ export function Scene({ game }: { game: Game | null }) {
         <image href="/art/auctioneer-idle.png" x="608" y="238" width="320" height="320" opacity={hammer ? 0 : 1} />
         <image href="/art/auctioneer-raised.png" x="608" y="238" width="320" height="320" opacity={hammer ? 1 : 0} />
 
-        {crates.map(({ slot, item, tier }) => <Crate key={slot} slot={slot} item={item} tier={tier} />)}
+        {crates.map(({ slot, item, tier }) => (
+          <Crate key={slot} slot={slot} item={item} tier={tier} highlight={opening ? undefined : highlights?.get(slot)} />
+        ))}
 
         <ellipse className="fog" cx="380" cy="900" rx="430" ry="60" fill="#9FB6BF" opacity="0.1" filter="url(#soft)" pointerEvents="none" />
         <ellipse className="fog fog-slow" cx="1150" cy="720" rx="380" ry="46" fill="#9FB6BF" opacity="0.08" filter="url(#soft)" pointerEvents="none" />
@@ -114,20 +124,23 @@ export function Scene({ game }: { game: Game | null }) {
         if (quality === undefined || (opening && !item?.fake)) return null
         const VisibilityIcon = isPublic ? Eye : Lock
         const visibility = isPublic ? t('Public', '公开') : t('Only you', '仅你可见')
-        const label = item?.fake ? t('Forgery', '赝品') : TIER_NAMES[quality]
+        const label = item
+          ? item.fake ? t('Forgery', '赝品') : t('Genuine', '真品')
+          : TIER_NAMES[quality]
+        const highlighted = !opening && highlights?.has(slot)
         return (
           <span
             key={slot}
             className={cn(
-              'absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 whitespace-nowrap rounded-sm border-l-2 bg-background px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-foreground shadow-sm sm:text-xs',
+              'absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-0.5 whitespace-nowrap rounded-sm border bg-background px-1 py-0.5 text-[10px] leading-tight font-semibold text-foreground sm:gap-1 sm:px-1.5 sm:text-xs',
               item && 'crate-contents',
             )}
             style={{
               left: `${(cx / 1536) * 100}%`,
               top: `${(top / 1024) * 100}%`,
-              borderColor: item?.fake ? 'var(--destructive)' : TIER_COLOR[quality],
+              borderColor: highlighted ? 'var(--primary)' : item?.fake ? 'var(--destructive)' : TIER_COLOR[quality],
             }}
-            title={opening ? label : `${label} · ${visibility}`}
+            title={opening ? label : `${item ? describe(slot, item) : describeTier(slot, quality)} · ${visibility}`}
           >
             {!opening && (
               <>
@@ -135,6 +148,7 @@ export function Scene({ game }: { game: Game | null }) {
                 <span className="sr-only">{visibility}</span>
               </>
             )}
+            {item && !opening && <span className="text-muted-foreground">#{slot + 1}</span>}
             {label}
           </span>
         )

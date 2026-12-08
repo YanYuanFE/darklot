@@ -1,0 +1,19 @@
+services:
+  bot:
+    image: ${DARKLOT_BOT_IMAGE:-darklot-bot:local}
+    build:
+      context: ..
+      dockerfile: deploy/bot.Dockerfile
+    pull_policy: build
+    restart: unless-stopped
+    stop_grace_period: 90s
+    environment:
+      BOT_MNEMONIC_FILE: /run/secrets/bot_mnemonic
+      RPC_URL: ${RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+      GAME: ${GAME:-}
+    secrets:
+      - bot_mnemonic
+
+secrets:
+  bot_mnemonic:
+    file: ${DARKLOT_BOT_MNEMONIC_PATH:-/etc/dokploy/darklot-bot/wallet.mnemonic}

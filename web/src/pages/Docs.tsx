@@ -13,6 +13,7 @@ import {
 } from "@/game/engine.ts";
 import { ROLE_CARDS, SCOUT_TOOLS, TIER_ODDS, TIER_RANGE } from "@/game/content.ts";
 import { t } from "@/i18n.ts";
+import { Link } from "@/components/Link";
 
 const SECTIONS = [
   ["basics", t("The basics", "基础")],
@@ -67,8 +68,8 @@ export function Docs({ section }: { section?: string }) {
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm lg:flex-col lg:gap-2">
             {SECTIONS.map(([id, title]) => (
               <li key={id}>
-                <a
-                  href={`#/docs/${id}`}
+                <Link
+                  href={`/docs/${id}`}
                   aria-current={section === id ? "location" : undefined}
                   className={
                     section === id
@@ -77,7 +78,7 @@ export function Docs({ section }: { section?: string }) {
                   }
                 >
                   {title}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>

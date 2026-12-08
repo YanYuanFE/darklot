@@ -7,6 +7,7 @@ import { SiteHeader } from '@/components/SiteHeader'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
+import { Link } from '@/components/Link'
 
 /** Lots a player must have played in the season to be ranked (DESIGN §6.2). */
 const MIN_LOTS = 5
@@ -160,7 +161,7 @@ export function Leaderboard() {
             ) : (
               <p className="text-muted-foreground">
                 {t(`Nobody has played ${MIN_LOTS} lots this season yet.`, `本赛季还没有人打满 ${MIN_LOTS} 局。`)}{' '}
-                <a className="text-primary underline underline-offset-4" href="#/play">{t('Take a seat', '去入座')}</a>
+                <Link className="text-primary underline underline-offset-4" href="/play">{t('Take a seat', '去入座')}</Link>
               </p>
             )}
           </section>

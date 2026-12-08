@@ -1,28 +1,31 @@
 import { ConnectButton } from '@rainbow-me/rainbowkit'
-import { Crown, Eye, Gavel, Lock, Scale, Search } from 'lucide-react'
+import { Crown, Eye, Lock, Scale, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useAccount } from 'wagmi'
 import { RELIEF_BELOW, useChainGame, type ChainMode } from '@/chain/useChainGame.ts'
+import { BidDock } from '@/components/BidDock'
 import { Scene, TIER_COLOR } from '@/components/Scene'
 import { SiteHeader } from '@/components/SiteHeader'
-import { Button } from '@/components/ui/button'
-import { Slider } from '@/components/ui/slider'
-import { BID_CAP, FEE_PCT, ROLES, ROUNDS, SCOUT_KINDS, STAKE, TICKET, TIER_NAMES, type Role } from '@/game/engine.ts'
+import { IntelNotebook, TableIntel } from '@/components/TableIntel'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { FEE_PCT, ROLES, ROUNDS, SCOUT_KINDS, STAKE, TICKET, TIER_NAMES, bidCost, type Role } from '@/game/engine.ts'
 import { CLOSE_RULE, ROLE_CARDS, SCOUT_TOOLS, TIER_ODDS, TIER_RANGE } from '@/game/content.ts'
 import { useGame, type Game, type ScoutKind } from '@/game/useGame.ts'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
+import { Link } from '@/components/Link'
 
 const SCOUT_ICONS = { appraise: Scale, sample: Search, glimpse: Eye }
 
-function ScoutPicker({ picked, onPick, disabled, used = [] }: {
+function ScoutPicker({ picked, onPick, disabled, used = [], listOnDesktop }: {
   picked?: ScoutKind
   onPick: (kind: ScoutKind) => void
   disabled?: boolean
   used?: ScoutKind[]
+  listOnDesktop?: boolean
 }) {
   return (
-    <div className="grid grid-cols-3 gap-2">
+    <div className={cn('grid grid-cols-3 gap-2', listOnDesktop && 'md:grid-cols-1 md:gap-1.5')}>
       {SCOUT_KINDS.map((kind) => {
         const { name, summary, hint } = SCOUT_TOOLS[kind]
         const Icon = SCOUT_ICONS[kind]
@@ -34,12 +37,15 @@ function ScoutPicker({ picked, onPick, disabled, used = [] }: {
             aria-description={hint}
             aria-pressed={picked === kind}
             variant={picked === kind ? 'default' : 'secondary'}
-            className="h-auto flex-col gap-1 whitespace-normal py-2"
+            className={cn(
+              'h-auto flex-col gap-1 whitespace-normal py-2 aria-pressed:disabled:opacity-80',
+              listOnDesktop && 'md:min-h-10 md:flex-row md:justify-start md:gap-2 md:py-1.5 md:text-left',
+            )}
             disabled={disabled || used.includes(kind)}
             onClick={() => onPick(kind)}
           >
             <Icon /> <span>{name}</span>
-            <span className="text-xs font-normal opacity-75">{summary}</span>
+            <span className={cn('text-xs font-normal opacity-75', listOnDesktop && 'md:ml-auto md:text-right')}>{summary}</span>
           </Button>
         )
       })}
@@ -48,7 +54,6 @@ function ScoutPicker({ picked, onPick, disabled, used = [] }: {
 }
 
 const money = (n: number) => (n > 0 ? '+' : '') + Math.round(n)
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 function useNow() {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
@@ -59,9 +64,9 @@ function useNow() {
   return now
 }
 
-function Seats({ game, showBids }: { game: Game; showBids: boolean }) {
+function Seats({ game, showBids, compact }: { game: Game; showBids: boolean; compact?: boolean }) {
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className={cn('grid grid-cols-2 gap-2', !compact && 'sm:grid-cols-4')}>
       {game.seats.map((s, i) => {
         const net = game.phase === 'settled' ? game.result!.net[i] : undefined
         const sealed = game.phase === 'resolving' || (game.sealed ? game.sealed[i] : game.bids[i] > 0)
@@ -69,7 +74,8 @@ function Seats({ game, showBids }: { game: Game; showBids: boolean }) {
           <div
             key={s.name}
             className={cn(
-              'flex items-center gap-3 rounded-md border bg-card px-3 py-2',
+              'flex items-center rounded-md border bg-card',
+              compact ? 'gap-2 px-2 py-1.5' : 'gap-3 px-3 py-2',
               i === game.me && 'border-primary/70',
               game.leader === i && 'bg-secondary',
             )}
@@ -78,7 +84,7 @@ function Seats({ game, showBids }: { game: Game; showBids: boolean }) {
               <img
                 src={s.role === 'none' ? '/art/bidder-you.png' : ROLE_CARDS[s.role].art}
                 alt=""
-                className="size-14 rounded-full bg-secondary object-cover object-top"
+                className={cn('rounded-full bg-secondary object-cover object-top', compact ? 'size-9' : 'size-14')}
               />
               <span className="font-display absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-foreground text-xs text-background">
                 {i + 1}
@@ -100,7 +106,7 @@ function Seats({ game, showBids }: { game: Game; showBids: boolean }) {
                     <Lock className="size-3" /> {t('sealed', '已密封')}
                   </>
                 ) : (
-                  <span>{t('no bid yet', '尚未出价')}</span>
+                  <span className="truncate">{t('no bid yet', '尚未出价')}</span>
                 )}
                 {showBids && i !== game.me && <span className="ml-auto">{t('bid', '出价')} {game.bids[i]}</span>}
               </div>
@@ -112,70 +118,69 @@ function Seats({ game, showBids }: { game: Game; showBids: boolean }) {
   )
 }
 
-function Move({ game, scout, bid, chain, busy, closed, scoutTools, queued }: {
+function ScoutControls({ game, scout, chain, disabled, scoutTools, queued, voucher }: {
   game: Game
   scout: (kind: ScoutKind) => void
-  bid: (amount: number) => void
   chain: boolean
-  busy: string | null
-  closed: boolean
+  disabled: boolean
   scoutTools: boolean
   queued?: ScoutKind
+  voucher?: { count: bigint; selected: boolean; toggle: () => void }
 }) {
-  const floor = game.bids[game.me]
-  const [amount, setAmount] = useState(floor)
-  useEffect(() => setAmount(floor), [game.round, floor])
-
   const lastRound = chain && game.round === ROUNDS
   return (
-    <div className="grid gap-5 rounded-md border bg-card p-4 md:grid-cols-2">
-      <div>
-        <p className="font-medium">{chain ? t('Tool for the next round', '下一轮的情报道具') : t('Intel tools', '情报道具')}</p>
-        <p className="mb-3 text-sm text-muted-foreground">
-          {!scoutTools
-            ? t('These tools require the updated Sepolia contract.', '新道具需要更新 Sepolia 合约。')
-            : lastRound
-              ? t('This is the last round.', '这是最后一轮。')
-              : chain
-                ? t('Choose a tool with your bid. Only you see the result before the next round.', '道具随出价选择，下轮开始前只有你能看到结果。')
-                : t('One per round, each tool once per lot. Only you see the result.', '每轮用一件，每种每局一次。结果只有你能看见。')}
-        </p>
-        {scoutTools && !lastRound && (
-          <>
-            <ScoutPicker picked={queued} onPick={scout} disabled={game.scouted || !!busy || closed} used={game.used} />
-            {queued && <p className="mt-2 text-sm text-muted-foreground">{SCOUT_TOOLS[queued].hint}</p>}
-          </>
-        )}
-      </div>
-
-      <div>
-        <div className="flex items-baseline justify-between">
-          <p className="font-medium">{t('Your sealed bid', '你的密封出价')}</p>
-          <span className="font-display text-3xl tabular-nums">{amount}</span>
-        </div>
-        <p className="mb-3 text-sm text-muted-foreground">
-          {floor === 0 ? t('Nobody sees the amount.', '没人看得到金额。') : t(`It can only go up from ${floor}.`, `只能在 ${floor} 的基础上加。`)}
-        </p>
-        <Slider value={[amount]} min={floor} max={BID_CAP} step={1} onValueChange={(v) => setAmount(Array.isArray(v) ? v[0] : v)} />
-        <div className="mt-1 flex justify-between text-xs text-muted-foreground tabular-nums">
-          <span>{floor}</span>
-          <span>{t(`cap ${BID_CAP} (stake ${STAKE} covers the ${FEE_PCT}% fee)`, `上限 ${BID_CAP}（${STAKE} 押金够付 ${FEE_PCT}% 佣金）`)}</span>
-        </div>
-        <Button className="mt-3 w-full" size="lg" disabled={!!busy || closed} onClick={() => bid(amount)}>
-          <Gavel /> {busy ?? (closed ? t('Bidding time is up', '出价时间已到') : t(`Seal bid for round ${game.round}`, `密封第 ${game.round} 轮出价`))}
-        </Button>
-      </div>
-    </div>
+    <section aria-labelledby="scout-tools" className="rounded-md border bg-card p-3 sm:p-4">
+      <h2 id="scout-tools" className="font-semibold">{chain ? t('Tool for the next round', '下一轮道具') : t('Intel tools', '情报道具')}</h2>
+      <p className="mb-2 text-sm text-muted-foreground">
+        {!scoutTools
+          ? t('These tools require the updated Sepolia contract.', '新道具需要更新 Sepolia 合约。')
+          : lastRound
+            ? t('This is the last round.', '这是最后一轮。')
+            : chain
+              ? t('Send with your bid. Get a private result next round.', '随本轮出价提交，下轮私下揭晓。')
+              : t('One tool per round, each tool once per lot.', '每轮用一件，每种每局一次。')}
+      </p>
+      {scoutTools && !lastRound && (
+        <>
+          <ScoutPicker picked={queued} onPick={scout} disabled={game.scouted || disabled} used={game.used} listOnDesktop />
+          {chain && queued && <p className="mt-2 text-sm text-muted-foreground">{SCOUT_TOOLS[queued].hint}</p>}
+          {voucher && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button
+                aria-pressed={voucher.selected}
+                disabled={game.scouted || disabled}
+                variant={voucher.selected ? 'default' : 'outline'}
+                onClick={voucher.toggle}
+              >
+                <Search /> {t('Repeat with a Sample Voucher', '用抽检券再抽一次')} ({voucher.count.toString()})
+              </Button>
+              <p className="text-xs text-muted-foreground">{t('Returned if the table ends this round.', '本轮结束拍卖时退回。')}</p>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   )
 }
 
-function Result({ game, next, showBids, toggleBids, chain }: { game: Game; next: () => void; showBids: boolean; toggleBids?: () => void; chain: boolean }) {
+function Result({ game, next, showBids, toggleBids, chain, inventory }: {
+  game: Game; next: () => void; showBids: boolean; toggleBids?: () => void; chain: boolean; inventory: boolean
+}) {
   const r = game.result!
   const mine = r.net[game.me]
   const gap = Math.abs(r.value - r.price)
+  const ownsLot = inventory && r.sold && r.winner === game.me
+  const paid = Math.floor(bidCost(r.price))
   return (
     <div className="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-md border bg-card p-4">
-      <span className={cn('font-display text-5xl tabular-nums', mine >= 0 ? 'text-[#8FA86B]' : 'text-[#E0705C]')}>{money(mine)}</span>
+      {ownsLot ? (
+        <div>
+          <div className="font-display text-5xl tabular-nums text-primary">{paid}</div>
+          <div className="text-xs text-muted-foreground">{t('Chips paid, including fee', '已支付筹码，含佣金')}</div>
+        </div>
+      ) : (
+        <span className={cn('font-display text-5xl tabular-nums', mine >= 0 ? 'text-[#8FA86B]' : 'text-[#E0705C]')}>{money(mine)}</span>
+      )}
       <div className="min-w-60 flex-1">
         <p className="text-lg font-medium">
           {r.sold
@@ -193,6 +198,10 @@ function Result({ game, next, showBids, toggleBids, chain }: { game: Game; next:
             ? chain
               ? t('Every stake comes back.', '押金全部退回。')
               : t(`Everyone loses the ${TICKET} ticket.`, `每人只损失 ${TICKET} 门票。`)
+            : inventory
+              ? ownsLot
+                ? t('Find this lot’s 8 collectibles in My Warehouse.', '前往我的仓库查看这批货的 8 件藏品。')
+                : t('The winner can claim the collectibles in their warehouse.', '得标玩家可在仓库领取这批藏品。')
             : r.price > r.value
               ? t(`That is ${gap} too much, plus the ${FEE_PCT}% fee, paid to the house.`, `多付了 ${gap}，外加 ${FEE_PCT}% 佣金，都归庄家。`)
               : chain
@@ -201,7 +210,8 @@ function Result({ game, next, showBids, toggleBids, chain }: { game: Game; next:
         </p>
       </div>
       <div className="flex gap-2">
-        <Button onClick={next}>{t('Next lot', '下一局')}</Button>
+        {ownsLot && <Link href="/warehouse" className={buttonVariants()}>{t('Open My Warehouse', '前往我的仓库')}</Link>}
+        <Button variant={ownsLot ? 'secondary' : 'default'} onClick={next}>{t('Next lot', '下一局')}</Button>
         {toggleBids && <Button variant="ghost" onClick={toggleBids}>{showBids ? t('Hide losing bids', '隐藏落败出价') : t('Show losing bids', '显示落败出价')}</Button>}
       </div>
     </div>
@@ -210,9 +220,9 @@ function Result({ game, next, showBids, toggleBids, chain }: { game: Game; next:
 
 function Reference() {
   return (
-    <div className="rounded-md border bg-card p-4 text-sm">
-      <p className="mb-2 font-medium">{t('What a crate can hold', '箱子里可能有什么')}</p>
-      <table className="w-full tabular-nums">
+    <details className="rounded-md border bg-card px-4 py-2.5 text-sm">
+      <summary className="cursor-pointer font-medium">{t('What a crate can hold', '箱子里可能有什么')}</summary>
+      <table className="mt-2 w-full tabular-nums">
         <tbody>
           {TIER_NAMES.map((name, t) => (
             <tr key={name} className="border-t border-white/5">
@@ -238,14 +248,14 @@ function Reference() {
           `庄家卖货。赢家付成交价加 ${FEE_PCT}% 佣金，拿走货物。暗底价是真实总值的 80%。`,
         )}
       </p>
-    </div>
+    </details>
   )
 }
 
 type Mode = 'practice' | ChainMode
 const MODE_INFO: Record<Mode, { label: string; blurb: string }> = {
   practice: { label: t('Practice', '练习'), blurb: t('Three house bots, played in your browser. No wallet, nothing on chain.', '在浏览器里和三个庄家机器人对局。不用钱包，不上链。') },
-  bots: { label: t('Versus bots', '人机对战'), blurb: t('A real table on Sepolia. Bots take the empty seats within seconds.', 'Sepolia 上的真实牌桌，机器人几秒内坐满空位。') },
+  bots: { label: t('Versus bots', '人机对战'), blurb: t('A real table on Sepolia. Bots fill the empty seats.', 'Sepolia 上的真实牌桌，机器人自动补齐空位。') },
   pvp: { label: t('Players only', '真人对战'), blurb: t('A real table on Sepolia that waits for four people. Leave any time before it fills.', 'Sepolia 上的真实牌桌，等满四个真人才开。坐满之前随时可以离开。') },
 }
 
@@ -332,7 +342,7 @@ export default function App() {
     : game.phase === 'seating'
       ? tableMode === 'pvp'
         ? t(`Waiting for players: ${game.seated} of 4 seated.`, `等待玩家：已坐 ${game.seated}/4。`)
-        : t(`${game.seated} of 4 seated. Bots take the empty seats in a few seconds.`, `已坐 ${game.seated}/4。机器人几秒内坐满空位。`)
+        : t(`${game.seated} of 4 seated. Waiting for bots to fill the table.`, `已坐 ${game.seated}/4。等待机器人补位。`)
       : game.phase === 'waiting'
         ? t('Your bid is sealed. Waiting for the others.', '你的出价已密封，等其他人。')
         : game.phase === 'resolving'
@@ -340,7 +350,17 @@ export default function App() {
           : game.result
             ? t('The lot is open.', '货已开箱。')
             : CLOSE_RULE[game.round - 1]
-  const counting = left !== undefined && (game?.phase === 'bidding' || game?.phase === 'waiting')
+  const showBidDock = game?.phase === 'bidding' || game?.phase === 'waiting' || game?.phase === 'resolving'
+  const roundNotes = game?.notes.filter((note) => (note.availableRound ?? note.round) === game.round) ?? []
+  const scoutNotes = roundNotes.filter((note) => note.scout)
+  const publicNote = roundNotes.findLast((note) => note.source === 'public')
+  const privateNote = roundNotes.findLast((note) => note.source === 'you')
+  const currentNotes = (scoutNotes.length ? [...scoutNotes, publicNote] : [publicNote, privateNote])
+    .filter((note) => note !== undefined).slice(0, 2)
+  const highlights = new Map<number, string>()
+  for (const note of scoutNotes.length ? scoutNotes : currentNotes) {
+    if (note.crate) highlights.set(note.crate.slot, `${note.round}:${note.scout ?? note.source}:${note.crate.reveal}`)
+  }
 
   const chips = onChain ? (
     <span className="font-display text-xl tabular-nums" title={chain.registered === false ? t('1,000 chips are granted at your first seat', '第一次入座时发放 1,000 筹码') : undefined}>
@@ -359,26 +379,26 @@ export default function App() {
 
   return (
     <div className="min-h-svh">
-      <SiteHeader current="play">{chips}</SiteHeader>
-      <main className="mx-auto max-w-6xl px-4 pb-10">
-        {onChain && (chain.busy || chain.error) && (
+      <SiteHeader current="play" compact={showBidDock}>{showBidDock ? <div className="hidden md:block">{chips}</div> : chips}</SiteHeader>
+      <main className={cn('mx-auto max-w-6xl px-4', showBidDock ? 'pb-[calc(13rem+env(safe-area-inset-bottom))]' : 'pb-10')}>
+        {onChain && (chain.busy || chain.error) && (!showBidDock || !chain.bidStage) && (
           <p role="status" className={cn('mb-3 rounded-md border px-3 py-2 text-sm', chain.error ? 'border-[#E0705C]/60 text-[#E0705C]' : 'text-muted-foreground')}>
             {chain.error ?? t(`${chain.busy}… encrypting and waiting for the chain can take half a minute.`, `${chain.busy}……加密和等待上链可能要半分钟。`)}
           </p>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-[1fr_17rem]">
+        <div className={cn('grid gap-3 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-4', showBidDock && 'md:grid-cols-[minmax(0,1fr)_16rem]')}>
           <div className="space-y-3">
             <div className="relative">
-              <Scene game={game} />
+              <Scene game={game} highlights={showBidDock ? highlights : undefined} />
               <div className="absolute top-0 left-0 w-[34%] space-y-1 p-3 text-sm [text-shadow:0_1px_8px_#000,0_0_2px_#000]">
-                {game && game.phase !== 'seating' && <p className="font-display text-xl">{t(`Round ${Math.min(game.round, ROUNDS)} of ${ROUNDS}`, `第 ${Math.min(game.round, ROUNDS)}/${ROUNDS} 轮`)}</p>}
+                {game && game.phase !== 'seating' && !showBidDock && <p className="font-display text-xl">{t(`Round ${Math.min(game.round, ROUNDS)} of ${ROUNDS}`, `第 ${Math.min(game.round, ROUNDS)}/${ROUNDS} 轮`)}</p>}
                 <p className="hidden text-pretty text-foreground/85 sm:block">{status}</p>
-                {counting && <p className="font-display text-2xl tabular-nums">{left > 0 ? clock(left) : t('time', '时间到')}</p>}
               </div>
               {game && <span className="absolute top-3 right-3 rounded-full bg-background/80 px-2.5 py-0.5 text-xs">{MODE_INFO[tableMode].label}</span>}
             </div>
-            <p className="px-1 text-sm text-pretty text-muted-foreground sm:hidden">{status}</p>
+            <p className={cn('px-1 text-pretty text-muted-foreground sm:hidden', showBidDock ? 'text-xs' : 'text-sm')}>{status}</p>
+            {game && showBidDock && <TableIntel game={game} notes={currentNotes} />}
 
             {!game ? (
               <div className="space-y-5 rounded-md border bg-card p-5">
@@ -422,7 +442,7 @@ export default function App() {
               </div>
             ) : (
               <>
-                <Seats game={game} showBids={showBids && game.phase === 'settled'} />
+                {!showBidDock && <Seats game={game} showBids={showBids && game.phase === 'settled'} />}
                 {game.phase === 'seating' && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4">
                     <p className="text-sm text-muted-foreground">
@@ -431,32 +451,36 @@ export default function App() {
                             'The lot is sealed the moment the fourth player sits. Send this page to friends to fill the table faster.',
                             '第四个玩家坐下的那一刻货就封仓。把这个页面发给朋友，能更快坐满。',
                           )
-                        : t('The lot is sealed the moment the fourth seat is taken.', '第四个座位坐满的那一刻货就封仓。')}
+                      : t('The lot is sealed when the fourth seat is taken.', '第 4 个座位坐满后封仓。')}
                     </p>
                     <Button variant="secondary" disabled={!!chain.busy} onClick={chain.leaveSeat}>{t(`Leave and get the ${STAKE}-chip stake and the ticket back`, `离座并退回 ${STAKE} 筹码押金和门票`)}</Button>
                   </div>
                 )}
-                {game.phase === 'bidding' && (
-                  <Move
-                    game={game}
-                    scout={onChain ? chain.scout : local.scout}
-                    scoutTools={!onChain || chain.scoutTools === true}
-                    queued={onChain ? chain.queued : undefined}
-                    bid={onChain ? chain.bid : local.bid}
-                    chain={onChain}
-                    busy={onChain ? chain.busy : null}
-                    closed={onChain && left === 0}
-                  />
-                )}
                 {game.phase === 'settled' && (
-                  <Result game={game} next={next} showBids={showBids} toggleBids={onChain ? undefined : () => setShowBids((v) => !v)} chain={onChain} />
+                  <Result game={game} next={next} showBids={showBids} toggleBids={onChain ? undefined : () => setShowBids((v) => !v)} chain={onChain} inventory={onChain && chain.sampleVouchers !== undefined} />
                 )}
               </>
             )}
           </div>
 
           <aside className="space-y-3">
-            {onChain && isConnected && (
+            {game?.phase === 'bidding' && (!onChain || chain.bidStage !== 'sealed') && (
+              <ScoutControls
+                game={game}
+                scout={onChain ? chain.scout : local.scout}
+                scoutTools={!onChain || chain.scoutTools === true}
+                queued={onChain ? (chain.queued === 'sampleVoucher' ? undefined : chain.queued) : scoutNotes[0]?.scout}
+                voucher={onChain && (chain.sampleVouchers ?? 0n) > 0n && game.used.includes('sample') ? {
+                  count: chain.sampleVouchers!,
+                  selected: chain.queued === 'sampleVoucher',
+                  toggle: () => chain.scout('sampleVoucher'),
+                } : undefined}
+                chain={onChain}
+                disabled={onChain && (!!chain.busy || left === 0)}
+              />
+            )}
+            {game && showBidDock && <Seats game={game} showBids={false} compact />}
+            {onChain && isConnected && !game && (
               <section aria-labelledby="cusdt-h" className="rounded-md border bg-card p-4 text-sm">
                 <h2 id="cusdt-h" className="mb-2 font-medium">cUSDT</h2>
                 <dl className="grid grid-cols-[1fr_auto] gap-y-1 tabular-nums">
@@ -482,26 +506,23 @@ export default function App() {
                 </div>
               </section>
             )}
-            <div className="rounded-md border bg-card p-4 text-sm">
-              <h2 className="mb-2 font-medium">{t('Your notebook', '你的笔记本')}</h2>
-              {(!game || game.notes.length === 0) && (
-                <p className="text-muted-foreground">{t('Empty. Your role and your scouting write here, and nobody else can read it.', '还是空的。你的角色和打探结果会记在这里，别人看不到。')}</p>
-              )}
-              <ul className="space-y-2.5">
-                {game?.notes.map((n, i) => (
-                  <li key={i}>
-                    <div>{n.text}</div>
-                    <div className={cn('text-xs', n.source === 'you' ? 'text-primary' : 'text-muted-foreground')}>
-                      {t(`Round ${n.round}, ${n.source === 'you' ? 'only you know' : 'everyone knows'}`, `第 ${n.round} 轮，${n.source === 'you' ? '只有你知道' : '所有人都知道'}`)}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            {!!game?.notes.length && <IntelNotebook notes={game.notes} />}
             <Reference />
           </aside>
         </div>
       </main>
+      {game && showBidDock && (
+        <BidDock
+          key={`${onChain ? chain.tableId : 'practice'}:${game.round}`}
+          game={game}
+          seconds={onChain ? left : undefined}
+          chain={onChain}
+          bid={onChain ? chain.bid : local.bid}
+          stage={onChain ? chain.bidStage : undefined}
+          error={onChain ? chain.error : undefined}
+          busy={onChain && !!chain.busy}
+        />
+      )}
     </div>
   )
 }

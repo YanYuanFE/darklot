@@ -131,19 +131,28 @@
   html {
     @apply font-sans;
     }
+  :is(button, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    @apply cursor-pointer;
+  }
 }
 .tarp { transition: transform 0.5s ease-in, opacity 0.5s ease-in; }
 .crate-contents { animation: crate-in 0.4s 0.25s both; }
+.crate-intel-flash { animation: crate-intel-flash 0.85s ease-out both; }
 .sweep { transform-origin: 768px 520px; animation: sweep 2.5s ease-in-out infinite alternate; }
 .fog { animation: drift 26s ease-in-out infinite alternate; }
 .fog-slow { animation-duration: 40s; animation-direction: alternate-reverse; }
 .beacon { animation: blink 2.4s steps(1) infinite; }
 @keyframes crate-in { from { opacity: 0; } }
+@keyframes crate-intel-flash {
+  0%, 100% { opacity: 0; }
+  24% { opacity: 0.52; }
+}
 @keyframes sweep { from { transform: rotate(-28deg); } to { transform: rotate(28deg); } }
 @keyframes drift { from { transform: translateX(-60px); } to { transform: translateX(80px); } }
 @keyframes blink { 50% { opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) {
   .sweep, .fog, .beacon, .crate-contents { animation: none; }
+  .crate-intel-flash { display: none; }
   .tarp { transition: none; }
 }
 /* Police line-up wall behind the role portraits. */

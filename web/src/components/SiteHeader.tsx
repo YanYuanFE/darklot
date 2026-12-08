@@ -2,13 +2,15 @@ import { ConnectButton } from '@rainbow-me/rainbowkit'
 import type { ReactNode } from 'react'
 import { lang, setLang, t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
+import { Link } from './Link'
 
-export type Page = 'home' | 'play' | 'docs' | 'board'
+export type Page = 'home' | 'play' | 'warehouse' | 'docs' | 'board'
 
 const LINKS: { page: Page; href: string; label: string }[] = [
-  { page: 'play', href: '#/play', label: t('Play', '开始游戏') },
-  { page: 'board', href: '#/leaderboard', label: t('Leaderboard', '排行榜') },
-  { page: 'docs', href: '#/docs', label: t('Rules', '规则') },
+  { page: 'play', href: '/play', label: t('Play', '开始游戏') },
+  { page: 'warehouse', href: '/warehouse', label: t('My Warehouse', '我的仓库') },
+  { page: 'board', href: '/leaderboard', label: t('Leaderboard', '排行榜') },
+  { page: 'docs', href: '/docs', label: t('Rules', '规则') },
 ]
 
 /** Stencil D with a keyhole for a counter: the brand mark (also public/favicon.svg). */
@@ -27,26 +29,26 @@ export function Mark({ className }: { className?: string }) {
   )
 }
 
-export function SiteHeader({ current, children }: { current: Page; children?: ReactNode }) {
+export function SiteHeader({ current, children, compact }: { current: Page; children?: ReactNode; compact?: boolean }) {
   return (
-    <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4">
-      <nav aria-label="Site" className="flex items-center gap-6">
-        <a href="#/" className="flex items-center gap-2 font-display text-3xl tracking-wide">
-          <Mark className="size-8" />
-          DarkLot
-        </a>
+    <header className={cn('mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-y-2 px-4 py-4', compact ? 'gap-x-3 sm:gap-x-6' : 'gap-x-6')}>
+      <Link href="/" className="flex items-center gap-2 font-display text-3xl tracking-wide">
+        <Mark className="size-8" />
+        DarkLot
+      </Link>
+      <nav aria-label={t('Site', '站点导航')} className="order-last flex w-full flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-6 lg:order-0 lg:w-auto lg:flex-1">
         {LINKS.map((l) => (
-          <a
+          <Link
             key={l.page}
             href={l.href}
             aria-current={current === l.page ? 'page' : undefined}
-            className={cn('text-sm hover:text-foreground', current === l.page ? 'text-foreground underline decoration-primary decoration-2 underline-offset-8' : 'text-muted-foreground')}
+            className={cn('whitespace-nowrap text-sm hover:text-foreground', current === l.page ? 'text-foreground underline decoration-primary decoration-2 underline-offset-8' : 'text-muted-foreground')}
           >
             {l.label}
-          </a>
+          </Link>
         ))}
       </nav>
-      <div className="flex items-center gap-4">
+      <div className={cn('flex items-center', compact ? 'gap-2 sm:gap-4' : 'gap-4')}>
         {children}
         <button
           className="text-sm text-muted-foreground hover:text-foreground"
@@ -55,7 +57,7 @@ export function SiteHeader({ current, children }: { current: Page; children?: Re
         >
           {lang === 'zh' ? 'EN' : '中文'}
         </button>
-        <ConnectButton showBalance={false} chainStatus="icon" accountStatus="avatar" />
+        <ConnectButton label={compact ? t('Wallet', '钱包') : undefined} showBalance={false} chainStatus="icon" accountStatus="avatar" />
       </div>
     </header>
   )

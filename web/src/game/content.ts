@@ -81,13 +81,13 @@ export const TIER_RANGE = t(
 )
 export const CLOSE_RULE = t(
   [
-    'Closes now if the top bid is at least double the second and clears the hidden reserve.',
-    'Closes now if the top bid is at least 1.6 times the second and clears the hidden reserve.',
-    'Last round. The highest bid takes the lot if it clears the hidden reserve.',
+    'Closes at ≥2× the second bid if the hidden reserve is met.',
+    'Closes at ≥1.6× the second bid if the hidden reserve is met.',
+    'Final round. The highest bid wins if the hidden reserve is met.',
   ],
   [
-    '最高出价至少是第二名的 2 倍且过了暗底价，本轮就落槌。',
-    '最高出价至少是第二名的 1.6 倍且过了暗底价，本轮就落槌。',
-    '最后一轮。最高出价过了暗底价就拿下这批货。',
+    '最高价达到次高价的 2 倍且达到暗底价，即落槌。',
+    '最高价达到次高价的 1.6 倍且达到暗底价，即落槌。',
+    '末轮最高价达到暗底价，即成交。',
   ],
 )

@@ -6,6 +6,7 @@ import { ROLES, STAKE } from '@/game/engine.ts'
 import { ROLE_CARDS } from '@/game/content.ts'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
+import { Link } from '@/components/Link'
 
 const STEPS = t(
   [
@@ -77,8 +78,8 @@ export function Landing() {
                 )}
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
-                <a href="#/play" className={buttonVariants({ size: 'lg' })}>{t('Play', '开始游戏')}</a>
-                <a href="#/docs" className={buttonVariants({ size: 'lg', variant: 'secondary' })}>{t('Read the rules', '看规则')}</a>
+                <Link href="/play" className={buttonVariants({ size: 'lg' })}>{t('Play', '开始游戏')}</Link>
+                <Link href="/docs" className={buttonVariants({ size: 'lg', variant: 'secondary' })}>{t('Read the rules', '看规则')}</Link>
               </div>
             </div>
           </div>
@@ -164,7 +165,7 @@ export function Landing() {
               </div>
             ))}
           </div>
-          <a href="#/play" className={cn(buttonVariants({ size: 'lg' }), 'mt-10')}>{t('Play (1 cUSDT ticket)', '开始游戏（门票 1 cUSDT）')}</a>
+          <Link href="/play" className={cn(buttonVariants({ size: 'lg' }), 'mt-10')}>{t('Play (1 cUSDT ticket)', '开始游戏（门票 1 cUSDT）')}</Link>
         </section>
       </main>
       <footer className="border-t">

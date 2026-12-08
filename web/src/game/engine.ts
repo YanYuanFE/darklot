@@ -58,6 +58,19 @@ export const ITEM_NAMES = t(
 export const itemKind = (it: Item) => it.kind
 export const itemName = (it: Item) => (it.fake ? t('Forged ', '仿造的') : '') + ITEM_NAMES[it.tier][it.kind]
 
+/** Reconstruct the art variant from the contract's revealed values. Inverse of makeItem. */
+export function itemFromReveal(tierValue: unknown, chipValue: unknown, fakeValue: unknown): Item {
+  const tier = Number(tierValue) as Tier
+  const value = Number(chipValue)
+  const fake = fakeValue === true
+  let kind: number
+  if (tier === 0) kind = (value - 1) >> 1
+  else if (tier === 1) kind = (value - 10) >> 2
+  else if (tier === 2) kind = fake ? (value - 6) >> 1 : ((value - 30) / 2) >> 2
+  else kind = fake ? (value - 20) >> 2 : ((value - 100) / 4) >> 2
+  return { tier, value, fake, kind }
+}
+
 const int = (rng: Rng, lo: number, hi: number) => lo + Math.floor(rng() * (hi - lo))
 
 export function genLot(rng: Rng): Item[] {
@@ -191,6 +204,7 @@ export function estimate(intel: Intel, rng: Rng, samples = 80): { mean: number; 
 
 /** A bid can never go down, and never above the cap. */
 export const clampBid = (bid: number, prev: number) => Math.min(BID_CAP, Math.max(prev, Math.floor(bid)))
+export const bidCost = (bid: number) => (bid * (100 + FEE_PCT)) / 100
 
 /** Early close: round 1 needs 2x the second bid, round 2 needs 1.6x; both must also meet the hidden reserve. */
 export function resolveRound(bids: number[], round: number, reserve: number) {
@@ -222,7 +236,7 @@ export function bidFeedback(bids: number[], leader: number, roles: Role[], round
 /** House settlement in chips: winner pays P plus fee and receives V; everyone pays the ticket. */
 export function settle(value: number, price: number, winner: number, sold: boolean) {
   const net = Array.from({ length: SEATS }, () => -TICKET)
-  if (sold) net[winner] += value - (price * (100 + FEE_PCT)) / 100
+  if (sold) net[winner] += value - bidCost(price)
   return { net, house: -net.reduce((s, x) => s + x, 0) }
 }
 

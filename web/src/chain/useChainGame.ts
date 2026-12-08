@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { encodeAbiParameters, parseAbi, parseEventLogs, zeroHash, type Address, type Hex } from 'viem'
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi'
 import { sepolia } from 'wagmi/chains'
-import { FEE_PCT, ROLES, ROUNDS, SLOTS, decodeScout, emptyIntel, scoutId, type Item, type Role, type Tier } from '@/game/engine.ts'
-import { NOTE, describe, describeTier, feedbackText, type Game, type Note, type ScoutKind } from '@/game/useGame.ts'
+import { ROLES, ROUNDS, SLOTS, bidCost, decodeScout, emptyIntel, itemFromReveal, scoutId, type Item, type Role, type Tier } from '@/game/engine.ts'
+import { NOTE, crateNote, feedbackText, type Game, type Note, type ScoutKind } from '@/game/useGame.ts'
 import { abi, CUSDT, DARKLOT, FAUCET } from './darklot.ts'
 import { ensureAuth, encrypt16, encrypt64, fhe, hasAuth, publicDecrypt, userDecrypt } from './fhe.ts'
+import { inventoryContract } from './inventory.ts'
 import { t } from '../i18n.ts'
 
 // The join that fills a table also seals the lot (12-14M gas on Sepolia, worst case untested). Any join can be that one when
@@ -28,20 +29,14 @@ const faucetAbi = parseAbi(['function drip()'])
 const balanceAbi = parseAbi(['function confidentialBalanceOf(address) view returns (bytes32)'])
 const scoutAbi = parseAbi(['function seatScouts(uint256 id, uint8 seat) view returns (uint8[3])'])
 
-/** Art index for an item, inverted from the contract's value formulas (same as engine.ts makeItem). */
-function kindOf(tier: Tier, value: number, fake: boolean) {
-  if (tier === 0) return (value - 1) >> 1
-  if (tier === 1) return (value - 10) >> 2
-  if (tier === 2) return fake ? (value - 6) >> 1 : ((value - 30) / 2) >> 2
-  return fake ? (value - 20) >> 2 : ((value - 100) / 4) >> 2
-}
-const toItem = (tier: unknown, value: unknown, fake: unknown): Item => {
-  const t = Number(tier) as Tier
-  return { tier: t, value: Number(value), fake: fake === true, kind: kindOf(t, Number(value), fake === true) }
-}
 const COVERED: Item = { tier: 0, value: 0, fake: false, kind: 0 }
+type ScoutChoice = ScoutKind | 'sampleVoucher'
+type BidSendStage = 'wallet' | 'broadcast'
+export type BidStage = BidSendStage | 'encrypting' | 'sealed' | 'failed'
+type BidProgress = { user: Address; tableId: bigint; round: number; stage: BidStage }
 
 type Snapshot = {
+  user: Address
   balance: number
   registered: boolean
   tickets: number
@@ -51,17 +46,20 @@ type Snapshot = {
   tableId?: bigint
   mode?: ChainMode
   scoutTools: boolean
+  sampleVouchers?: bigint
 }
 
 export function useChainGame() {
   const { address: user } = useAccount()
   const client = usePublicClient({ chainId: sepolia.id })
   const { data: wallet } = useWalletClient({ chainId: sepolia.id })
-  const [snap, setSnap] = useState<Snapshot | null>(null)
+  const [snapshot, setSnap] = useState<Snapshot | null>(null)
+  const snap = snapshot?.user === user ? snapshot : null
   const [dismissed, setDismissed] = useState<bigint>()
-  const [choice, setChoice] = useState<{ kind: ScoutKind; user: Address; tableId: bigint; round: number }>()
+  const [choice, setChoice] = useState<{ kind: ScoutChoice; user: Address; tableId: bigint; round: number }>()
   const [opened, setOpened] = useState({ id: -1n, n: 0 })
   const [busy, setBusy] = useState<string | null>(null)
+  const [bidProgress, setBidProgress] = useState<BidProgress>()
   const [error, setError] = useState<string | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
@@ -89,11 +87,14 @@ export function useChainGame() {
         { ...c, functionName: 'tickets', args: [user] },
       ],
     })
-    const [balanceH, [scoutSupport]] = await Promise.all([
+    const [balanceH, [scoutSupport, vouchers]] = await Promise.all([
       client.readContract({ address: CUSDT, abi: balanceAbi, functionName: 'confidentialBalanceOf', args: [user], blockNumber }),
       client.multicall({
         blockNumber,
-        contracts: [{ address: DARKLOT, abi: scoutAbi, functionName: 'seatScouts', args: [0n, 0] }],
+        contracts: [
+          { address: DARKLOT, abi: scoutAbi, functionName: 'seatScouts', args: [0n, 0] },
+          { ...inventoryContract, functionName: 'sampleVouchers', args: [user] },
+        ],
       }),
     ])
     const cusdt = balanceH === zeroHash ? 0n : hasAuth(user) ? ((await userDecrypt(wallet, user, [balanceH], CUSDT))(balanceH) as bigint) : undefined
@@ -113,7 +114,8 @@ export function useChainGame() {
     const tables = ids.map((id, k) => ({ id, info: infos[k], seats: seatRows.slice(at, (at += infos[k][3])) }))
     const seatedAt = (id: bigint) => infos[ids.indexOf(id)][3]
     const base = {
-      balance: Number(balance), registered, tickets, cusdt, scoutTools: scoutSupport.status === 'success',
+      user, balance: Number(balance), registered, tickets, cusdt, scoutTools: scoutSupport.status === 'success',
+      sampleVouchers: vouchers.status === 'success' ? vouchers.result : undefined,
       waiting: { bots: seatedAt(openBots), pvp: seatedAt(openPvp) },
     }
     const mine = tables.find((t) => t.seats.some(([p]) => p.toLowerCase() === user.toLowerCase()))
@@ -213,34 +215,36 @@ export function useChainGame() {
       if (myRole === SCAVENGER) note(1, NOTE.low((intel.low = v)))
       if (myRole === APPRAISER) note(1, NOTE.fakes((intel.fakes = v)))
     }
-    const lookTier = (s: number, r: number) => {
+    const lookTier = (s: number, r: number, scout?: ScoutKind) => {
       intel.tiers[s] = Number(uv(tierH(s))) as Tier
-      note(r, describeTier(s, intel.tiers[s]))
+      notes.push({ ...crateNote(r, 'you', s, intel.tiers[s]), scout })
     }
     runnerSlots.forEach((s, k) => lookTier(s, Math.max(1, k)))
     owlSlots.filter((s) => !runnerSlots.includes(s)).forEach((s) => lookTier(s, ROUNDS))
     for (const r of answered) {
-      if (r.kind === 'appraise') note(r.round, NOTE.rareValue((intel.rareValue = Number(uv(scoutH[r.round - 1])))))
-      else if (r.kind === 'sample') {
+      if (r.kind === 'appraise') {
+        intel.rareValue = Number(uv(scoutH[r.round - 1]))
+        notes.push({ round: r.round, source: 'you', text: NOTE.rareValue(intel.rareValue), scout: r.kind })
+      } else if (r.kind === 'sample') {
         const s = r.slots[0]
-        const it = toItem(...(items[s].map(uv) as [unknown, unknown, unknown]))
+        const it = itemFromReveal(...(items[s].map(uv) as [unknown, unknown, unknown]))
         intel.known[s] = it
-        note(r.round, describe(s, it))
-      } else r.slots.forEach((s) => lookTier(s, r.round))
+        notes.push({ ...crateNote(r.round, 'you', s, it), scout: r.kind })
+      } else r.slots.forEach((s) => lookTier(s, r.round, r.kind))
     }
     for (let k = 1; k < round; k++) {
       const fb = { round: k, bucket: Number(uv(feedbackH[k - 1])), buckets: myRole === INFORMANT ? 4 : 2 }
       intel.feedback.push(fb)
-      note(k, feedbackText(fb))
+      notes.push({ round: k, availableRound: k + 1, source: 'you', text: feedbackText(fb) })
     }
     if (round >= 2) {
       intel.tiers[clue1] = Number(pv(tierH(clue1))) as Tier
-      note(1, describeTier(clue1, intel.tiers[clue1]), 'public')
+      notes.push({ ...crateNote(1, 'public', clue1, intel.tiers[clue1]), availableRound: 2 })
       game.publicTierSlot = clue1
     }
     if (round >= 3) {
-      intel.known[clue2] = toItem(...(items[clue2].map(pv) as [unknown, unknown, unknown]))
-      note(2, describe(clue2, intel.known[clue2]), 'public')
+      intel.known[clue2] = itemFromReveal(...(items[clue2].map(pv) as [unknown, unknown, unknown]))
+      notes.push({ ...crateNote(2, 'public', clue2, intel.known[clue2]), availableRound: 3 })
       game.publicSlot = clue2
     }
     game.notes = notes.sort((a, b) => a.round - b.round)
@@ -248,10 +252,10 @@ export function useChainGame() {
     game.bids[me] = bidH === zeroHash ? 0 : Number(uv(bidH))
 
     if (done) {
-      game.lot = items.map((h) => toItem(...(h.map(pv) as [unknown, unknown, unknown])))
+      game.lot = items.map((h) => itemFromReveal(...(h.map(pv) as [unknown, unknown, unknown])))
       game.reserve = Number(pv(reserveH))
       const net = seats.map(() => 0)
-      if (sold) net[winner] += value - Math.floor((price * (100 + FEE_PCT)) / 100) // contract floors the fee
+      if (sold) net[winner] += value - Math.floor(bidCost(price)) // contract floors the fee
       game.result = { winner, price, value, sold, net, round }
     }
     return { ...base, game, tableId: id, mode: tableMode }
@@ -266,10 +270,15 @@ export function useChainGame() {
       try {
         const s = await load(user, (e) =>
           live && setSnap((prev) => {
-            const g = prev?.game
-            // Keep the notebook from the last full read while this round's handles decrypt.
-            const same = g && prev.tableId === e.tableId && g.phase === e.game!.phase && g.round === e.game!.round
-            return same ? prev : { ...e, game: { ...e.game!, notes: g && prev.tableId === e.tableId ? g.notes : [] } }
+            const g = prev?.user === e.user && prev.tableId === e.tableId ? prev.game : null
+            const next = e.game!
+            if (g?.phase === next.phase && g.round === next.round) return prev
+            // Keep already authorized clues visible while the relayer decrypts the new round.
+            const game = g ? {
+              ...next, intels: g.intels, lot: g.lot, notes: g.notes, bids: g.bids,
+              publicTierSlot: g.publicTierSlot, publicSlot: g.publicSlot,
+            } : next
+            return { ...e, game: { ...game, intelPending: true } }
           }),
         )
         if (live) {
@@ -310,14 +319,20 @@ export function useChainGame() {
   const queued = choice && choice.user === user && choice.tableId === snap?.tableId && choice.round === game?.round
     ? choice.kind
     : undefined
+  const bidStage = bidProgress && bidProgress.user === user && bidProgress.tableId === snap?.tableId && bidProgress.round === game?.round
+    ? bidProgress.stage
+    : undefined
 
-  async function send(functionName: 'join' | 'bid' | 'claimRelief' | 'leave' | 'confirmTickets', args: readonly unknown[]) {
+  async function send(functionName: 'join' | 'bid' | 'bidWithSampleVoucher' | 'claimRelief' | 'leave' | 'confirmTickets', args: readonly unknown[], onStage?: (stage: BidSendStage) => void) {
     if (!user || !client || !wallet) throw new Error('connect a wallet on Sepolia first')
-    const req = { address: DARKLOT, abi, functionName, args, account: user } as never
+    const callAbi = functionName === 'bidWithSampleVoucher' ? inventoryContract.abi : abi
+    const req = { address: DARKLOT, abi: callAbi, functionName, args, account: user } as never
     // 30% headroom: txs landing in the same block can use more gas than estimateGas saw.
     const gas = await client.estimateContractGas(req) // also surfaces a revert before the wallet opens
     const limit = functionName === 'join' ? JOIN_GAS : (gas * 13n) / 10n
+    onStage?.('wallet')
     const hash = await wallet.writeContract({ ...(req as object), gas: limit, chain: sepolia } as never)
+    onStage?.('broadcast')
     const receipt = await client.waitForTransactionReceipt({ hash })
     if (receipt.status !== 'success') throw new Error(`${functionName} reverted: ${hash}`)
     return receipt
@@ -346,9 +361,12 @@ export function useChainGame() {
     cusdt: snap?.cusdt,
     waiting: snap?.waiting,
     tableMode: snap?.mode,
+    tableId: snap?.tableId,
     scoutTools: snap?.scoutTools,
+    sampleVouchers: snap?.sampleVouchers,
     queued,
     busy,
+    bidStage,
     error: error ?? syncError,
     join: (mode: ChainMode, role: Role, scout?: ScoutKind) =>
       act(t('Taking a seat', '正在入座'), async (user) => {
@@ -358,8 +376,9 @@ export function useChainGame() {
           zeroHash, '0x',
         ])
       }),
-    scout: (kind: ScoutKind) => {
-      if (!user || snap?.tableId === undefined || game?.phase !== 'bidding' || !snap.scoutTools || game.scouted || game.used.includes(kind)) return
+    scout: (kind: ScoutChoice) => {
+      if (!user || snap?.tableId === undefined || game?.phase !== 'bidding' || !snap.scoutTools || game.scouted) return
+      if (kind === 'sampleVoucher' ? !(snap.sampleVouchers && game.used.includes('sample')) : game.used.includes(kind)) return
       setChoice(queued === kind ? undefined : { kind, user, tableId: snap.tableId, round: game.round })
     },
     bid: (amount: number) =>
@@ -367,9 +386,18 @@ export function useChainGame() {
         const id = snap?.tableId
         if (id === undefined || !game) throw new Error('not seated at a table')
         const q = snap?.scoutTools && game.round < ROUNDS ? queued : undefined
-        const enc = await encrypt16(user, [amount])
-        await send('bid', [id, enc.handles[0], zeroHash, enc.proof, scoutId(q), 0])
-        setChoice(undefined)
+        const updateStage = (stage: BidStage) => setBidProgress({ user, tableId: id, round: game.round, stage })
+        updateStage('encrypting')
+        try {
+          const enc = await encrypt16(user, [amount])
+          if (q === 'sampleVoucher') await send('bidWithSampleVoucher', [id, enc.handles[0], enc.proof], updateStage)
+          else await send('bid', [id, enc.handles[0], zeroHash, enc.proof, scoutId(q), 0], updateStage)
+          setChoice(undefined)
+          updateStage('sealed')
+        } catch (error) {
+          updateStage('failed')
+          throw error
+        }
       }),
     /** Pays n cUSDT through transferAndCall, then confirms the order with its publicly decrypted `paid` flag. */
     buyTickets: (n: number) =>

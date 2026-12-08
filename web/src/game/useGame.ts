@@ -10,7 +10,14 @@ import { t } from '../i18n.ts'
 export type { ScoutKind }
 type BotKind = 'nit' | 'balanced' | 'maniac'
 export type Seat = { name: string; kind: BotKind | 'you'; role: Role }
-export type Note = { round: number; text: string; source: 'you' | 'public' }
+export type Note = {
+  round: number
+  text: string
+  source: 'you' | 'public'
+  availableRound?: number
+  scout?: ScoutKind
+  crate?: { slot: number; reveal: 'tier' | 'item' }
+}
 
 export type Game = {
   lot: Item[]
@@ -24,6 +31,7 @@ export type Game = {
   used: ScoutKind[]
   scouted: boolean
   notes: Note[]
+  intelPending?: boolean
   publicTierSlot?: number
   publicSlot?: number
   leader?: number
@@ -52,6 +60,22 @@ const BOTS: Omit<Seat, 'role'>[] = [
 export const describe = (slot: number, it: Item) =>
   t(`Crate ${slot + 1}: ${itemName(it)} (${TIER_NAMES[it.tier]}), worth ${it.value}`, `${slot + 1} 号箱：${itemName(it)}（${TIER_NAMES[it.tier]}），值 ${it.value}`)
 export const describeTier = (slot: number, tier: Item['tier']) => t(`Crate ${slot + 1} looks ${TIER_NAMES[tier]}`, `${slot + 1} 号箱看着是${TIER_NAMES[tier]}`)
+
+export function crateNote(round: number, source: Note['source'], slot: number, detail: Item | Item['tier']): Note {
+  if (typeof detail === 'number') return {
+    round, source, crate: { slot, reveal: 'tier' },
+    text: t(`Crate ${slot + 1} · ${TIER_NAMES[detail]} · appearance only`, `${slot + 1} 号箱 · ${TIER_NAMES[detail]} · 仅看外观`),
+  }
+  const authenticity = detail.fake ? t('forgery', '赝品') : t('genuine', '真品')
+  const name = itemName({ ...detail, fake: false })
+  return {
+    round, source, crate: { slot, reveal: 'item' },
+    text: t(
+      `Crate ${slot + 1} · ${name} · ${authenticity} · ${detail.value} chips`,
+      `${slot + 1} 号箱 · ${name} · ${authenticity} · ${detail.value} 筹码`,
+    ),
+  }
+}
 
 export const feedbackText = (fb: Intel['feedback'][number]) =>
   fb.buckets === 2
@@ -83,7 +107,9 @@ function roleNotes(g: Game, before: Intel) {
   if (intel.low !== undefined && before.low === undefined) add(NOTE.low(intel.low))
   if (intel.fakes !== undefined && before.fakes === undefined) add(NOTE.fakes(intel.fakes))
   for (const s of Object.keys(intel.tiers).map(Number)) {
-    if (!(s in before.tiers) && g.publicSlot !== s) add(describeTier(s, intel.tiers[s]))
+    if (!(s in before.tiers) && g.publicTierSlot !== s && g.publicSlot !== s) {
+      g.notes.push(crateNote(g.round, 'you', s, intel.tiers[s]))
+    }
   }
 }
 
@@ -117,10 +143,14 @@ function scoutStep(g: Game, kind: ScoutKind): Game {
   const n = structuredClone(g)
   const intel = n.intels[n.me]
   const slots = applyScout(intel, kind, n.lot, rng)
-  const texts = kind === 'appraise'
-    ? [NOTE.rareValue(intel.rareValue!)]
-    : slots.map((slot) => kind === 'sample' ? describe(slot, n.lot[slot]) : describeTier(slot, n.lot[slot].tier))
-  for (const text of texts) n.notes.push({ round: n.round, text, source: 'you' })
+  if (kind === 'appraise') {
+    n.notes.push({ round: n.round, text: NOTE.rareValue(intel.rareValue!), source: 'you', scout: kind })
+  } else {
+    for (const slot of slots) {
+      const detail = kind === 'sample' ? n.lot[slot] : n.lot[slot].tier
+      n.notes.push({ ...crateNote(n.round, 'you', slot, detail), scout: kind })
+    }
+  }
   n.used.push(kind)
   n.scouted = true
   return n
@@ -152,13 +182,14 @@ function hammerStep(g: Game): Game {
   bidFeedback(n.bids, r.leader, n.seats.map((s) => s.role), n.round, n.intels)
   const fb = n.intels[n.me].feedback.at(-1)
   if (fb && fb.round === n.round) {
-    n.notes.push({ round: n.round, text: feedbackText(fb), source: 'you' })
+    n.notes.push({ round: n.round, availableRound: n.round + 1, text: feedbackText(fb), source: 'you' })
   }
   const slot = publicClue(n.round, n.intels, n.lot, rng)
   if (slot !== undefined) {
     if (n.round === 1) n.publicTierSlot = slot
     else n.publicSlot = slot
-    n.notes.push({ round: n.round, text: n.round === 1 ? describeTier(slot, n.lot[slot].tier) : describe(slot, n.lot[slot]), source: 'public' })
+    const detail = n.round === 1 ? n.lot[slot].tier : n.lot[slot]
+    n.notes.push({ ...crateNote(n.round, 'public', slot, detail), availableRound: n.round + 1 })
   }
   n.round++
   n.scouted = false
