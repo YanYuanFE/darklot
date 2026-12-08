@@ -325,8 +325,7 @@ export function useChainGame() {
 
   async function send(functionName: 'join' | 'bid' | 'bidWithSampleVoucher' | 'claimRelief' | 'leave' | 'confirmTickets', args: readonly unknown[], onStage?: (stage: BidSendStage) => void) {
     if (!user || !client || !wallet) throw new Error('connect a wallet on Sepolia first')
-    const callAbi = functionName === 'bidWithSampleVoucher' ? inventoryContract.abi : abi
-    const req = { address: DARKLOT, abi: callAbi, functionName, args, account: user } as never
+    const req = { address: DARKLOT, abi, functionName, args, account: user } as never
     // 30% headroom: txs landing in the same block can use more gas than estimateGas saw.
     const gas = await client.estimateContractGas(req) // also surfaces a revert before the wallet opens
     const limit = functionName === 'join' ? JOIN_GAS : (gas * 13n) / 10n

@@ -24,6 +24,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     uint64 public constant RELIEF = 200;
     uint64 public constant RELIEF_COOLDOWN = 1 days;
     uint64 public constant BID_WINDOW = 120;
+    uint8 public constant SAMPLE_VOUCHER_RECIPE = 1;
 
     // Role ids follow web/src/game/engine.ts ROLES order.
     uint8 public constant EYE = 0;
@@ -62,6 +63,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         uint8 role;
         uint8 usedScouts; // bitmask of Scout kinds already registered
         Scout scout; // pending, runs before the next round's bids
+        bool sampleVoucherPending; // reserved until there is a next round
         bool bidThisRound;
         euint16 bid;
         euint16[3] scoutResult; // private appraisal handles by round
@@ -107,6 +109,19 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         uint16 value;
     }
 
+    struct RevealedItem {
+        uint8 tier;
+        uint8 value;
+        bool fake;
+    }
+
+    struct Collectible {
+        address owner;
+        uint8 tier;
+        uint8 value;
+        bool fake;
+    }
+
     uint256[2] public openTable; // seating table per Mode
     uint256 public tableCount; // ids handed out so far
     mapping(uint256 => Table) internal _tables;
@@ -139,6 +154,9 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     uint256 public withdrawn; // cUSDT units the owner has taken out for payouts
     mapping(uint32 => mapping(address => int256)) public seasonProfit;
     mapping(uint32 => mapping(address => uint32)) public seasonLots;
+    mapping(uint256 => bool) public lotItemsClaimed;
+    mapping(uint256 => Collectible) public collectibles;
+    mapping(address => uint256) public sampleVouchers;
 
     // ---------------------------------------------------------------- events
 
@@ -154,6 +172,9 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     event TicketsConfirmed(uint256 indexed purchaseId, address indexed buyer, uint32 count, bool paid);
     event SeasonStarted(uint32 season);
     event Withdrawn(address indexed to, uint64 amount);
+    event LotItemsClaimed(uint256 indexed tableId, address indexed winner);
+    event ItemsSold(address indexed player, uint256[] itemIds, uint64 proceeds);
+    event ItemsRedeemed(address indexed player, uint8 indexed recipeId, uint256[] itemIds);
 
     // ---------------------------------------------------------------- errors
 
@@ -173,6 +194,12 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     error NoTicket();
     error NotOwner();
     error OverWithdraw();
+    error LotNotSold();
+    error LotItemsAlreadyClaimed();
+    error MismatchedLotValue();
+    error NotItemOwner(uint256 itemId);
+    error BadRecipe();
+    error NoSampleVoucher();
 
     constructor(address cusdt_) {
         owner = msg.sender;
@@ -255,6 +282,51 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         emit ReliefClaimed(msg.sender, RELIEF);
     }
 
+    // ---------------------------------------------------------------- collectibles
+
+    /// @notice Anyone can register a sold lot's items for its winner using the public decryption proof.
+    /// @dev Cleartexts must follow lotItemHandles: tier, value, fake for each slot in order.
+    function claimLotItems(uint256 id, bytes calldata cleartexts, bytes calldata decryptionProof) external {
+        Table storage t = _tables[id];
+        if (t.phase != Phase.Done || !t.sold) revert LotNotSold();
+        if (lotItemsClaimed[id]) revert LotItemsAlreadyClaimed();
+        FHE.checkSignatures(lotItemHandles(id), cleartexts, decryptionProof);
+
+        RevealedItem[8] memory items = abi.decode(cleartexts, (RevealedItem[8]));
+        address winner = _seats[id][t.winner].player;
+        uint256 firstItemId = id * SLOTS;
+        uint16 total;
+        for (uint256 i = 0; i < SLOTS; i++) {
+            RevealedItem memory item = items[i];
+            total += item.value;
+            collectibles[firstItemId + i] = Collectible(winner, item.tier, item.value, item.fake);
+        }
+        if (total != t.value) revert MismatchedLotValue();
+        lotItemsClaimed[id] = true;
+        emit LotItemsClaimed(id, winner);
+    }
+
+    /// @notice Sell owned items to the house for their verified opening values.
+    function sellItems(uint256[] calldata itemIds) external {
+        if (itemIds.length == 0) revert BadCount();
+        uint64 proceeds;
+        for (uint256 i = 0; i < itemIds.length; i++) proceeds += _consumeItem(itemIds[i]).value;
+        balanceOf[msg.sender] += proceeds;
+        house -= int256(uint256(proceeds));
+        emit ItemsSold(msg.sender, itemIds, proceeds);
+    }
+
+    /// @notice Exchange three genuine Rare items for one repeat Sample voucher.
+    function redeemItems(uint8 recipeId, uint256[] calldata itemIds) external {
+        if (recipeId != SAMPLE_VOUCHER_RECIPE || itemIds.length != 3) revert BadRecipe();
+        for (uint256 i = 0; i < itemIds.length; i++) {
+            Collectible memory item = _consumeItem(itemIds[i]);
+            if (item.tier != 2 || item.fake) revert BadRecipe();
+        }
+        sampleVouchers[msg.sender]++;
+        emit ItemsRedeemed(msg.sender, recipeId, itemIds);
+    }
+
     // ---------------------------------------------------------------- seating
 
     /// @notice Take a seat at the open table of `mode`, pick a role and register the round-1 scout.
@@ -317,6 +389,15 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         Scout next,
         uint8
     ) external {
+        _bid(id, encBid, proof, next, false);
+    }
+
+    /// @notice Bid and reserve a voucher to repeat Sample before the next round.
+    function bidWithSampleVoucher(uint256 id, externalEuint16 encBid, bytes calldata proof) external {
+        _bid(id, encBid, proof, Scout.Sample, true);
+    }
+
+    function _bid(uint256 id, externalEuint16 encBid, bytes calldata proof, Scout next, bool useVoucher) private {
         Table storage t = _tables[id];
         if (t.phase != Phase.Bidding) revert BadPhase();
         if (block.timestamp >= t.deadline) revert DeadlinePassed();
@@ -333,7 +414,8 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
 
         seat.bidThisRound = true;
         t.order[t.nBids++] = s;
-        _registerScout(seat, next);
+        if (useVoucher) _reserveSampleVoucher(seat);
+        else _registerScout(seat, next);
         emit BidPlaced(id, t.round, s);
     }
 
@@ -395,7 +477,9 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         (uint8 leader, bool sold, uint16 price, uint16 value) = abi.decode(cleartexts, (uint8, bool, uint16, uint16));
         emit RoundResult(id, t.round, leader, sold, price, value);
 
-        if (sold || t.round == ROUNDS) {
+        bool finished = sold || t.round == ROUNDS;
+        _finalizeSampleVouchers(id, finished);
+        if (finished) {
             _settle(id, leader, sold, price, value);
             return;
         }
@@ -448,6 +532,18 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     function itemHandles(uint256 id, uint8 slot) external view returns (euint8 tier, euint8 value, ebool fake) {
         Lot storage lot = _lots[id];
         return (lot.tiers[slot], lot.items[slot], lot.fakes[slot]);
+    }
+
+    /// @notice Handles in the exact order required by claimLotItems.
+    function lotItemHandles(uint256 id) public view returns (bytes32[] memory handles) {
+        Lot storage lot = _lots[id];
+        handles = new bytes32[](SLOTS * 3);
+        for (uint256 i = 0; i < SLOTS; i++) {
+            uint256 offset = i * 3;
+            handles[offset] = FHE.toBytes32(lot.tiers[i]);
+            handles[offset + 1] = FHE.toBytes32(lot.items[i]);
+            handles[offset + 2] = FHE.toBytes32(lot.fakes[i]);
+        }
     }
 
     /// @notice Lot-level handles: clue 0, role intel, and total / reserve (public after opening).
@@ -543,7 +639,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
 
     /// @dev One randEuint16 per slot: low byte = tier (high nibble) + value spread (low nibble), r < 2^14 = fake (1/4).
     function _sealSlot(Lot storage lot, uint256 i, Acc memory a) private {
-        euint16 r = FHE.randEuint16();
+        euint16 r = _rollItem(i);
         euint8 b = FHE.asEuint8(r);
         ebool isRarePlus = FHE.ge(b, 192); // tier nibble >= 12
         ebool fake = FHE.and(isRarePlus, FHE.lt(r, 16384));
@@ -650,6 +746,42 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         seat.scout = kind;
     }
 
+    function _reserveSampleVoucher(Seat storage seat) private {
+        if ((seat.usedScouts & uint8(1 << uint8(Scout.Sample))) == 0) revert BadScout();
+        if (sampleVouchers[seat.player] == 0) revert NoSampleVoucher();
+        sampleVouchers[seat.player]--;
+        seat.sampleVoucherPending = true;
+        seat.scout = Scout.Sample;
+    }
+
+    function _repeatSampleSlot(Seat storage seat, uint8 round, uint256 random) private view returns (uint8) {
+        uint8 sampled;
+        uint8 remaining = SLOTS;
+        for (uint256 i = 0; i + 1 < round; i++) {
+            uint8 reveal = seat.scoutReveals[i];
+            if (reveal >> 6 != uint8(Scout.Sample)) continue;
+            sampled |= uint8(1 << (reveal & 7));
+            remaining--;
+        }
+        uint256 offset = random % remaining;
+        for (uint8 slot = 0; slot < SLOTS; slot++) {
+            if ((sampled & uint8(1 << slot)) != 0) continue;
+            if (offset == 0) return slot;
+            offset--;
+        }
+        revert BadScout();
+    }
+
+    function _finalizeSampleVouchers(uint256 id, bool finished) private {
+        Seat[4] storage seats = _seats[id];
+        for (uint256 i = 0; i < SEATS; i++) {
+            Seat storage seat = seats[i];
+            if (!seat.sampleVoucherPending) continue;
+            seat.sampleVoucherPending = false;
+            if (finished) sampleVouchers[seat.player]++;
+        }
+    }
+
     /// @dev Slot randomness chooses among sealed handles. Only the player receives permission to read them.
     function _runScouts(uint256 id, uint8 round) private {
         Lot storage lot = _lots[id];
@@ -675,7 +807,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
                 FHE.allow(lot.rareValue, p);
             } else {
                 uint256 r = uint256(keccak256(abi.encode(block.prevrandao, id, round, p, address(this))));
-                uint8 first = uint8(r % SLOTS);
+                uint8 first = seat.sampleVoucherPending ? _repeatSampleSlot(seat, round, r) : uint8(r % SLOTS);
                 reveal |= first;
                 FHE.allow(lot.tiers[first], p);
                 if (kind == Scout.Sample) {
@@ -730,9 +862,9 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         if (sold) {
             winner = seats[leader].player;
             uint64 cost = (uint64(price) * (100 + FEE_PCT)) / 100; // <= 399 < STAKE
-            balanceOf[winner] = balanceOf[winner] + value - cost;
+            balanceOf[winner] -= cost;
             int256 net = int256(uint256(value)) - int256(uint256(cost));
-            house -= net;
+            house += int256(uint256(cost));
             auctionProfit[winner] += net;
             seasonProfit[season][winner] += net;
             lotsWon[winner]++;
@@ -751,6 +883,16 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     }
 
     // ---------------------------------------------------------------- internals: helpers
+
+    function _rollItem(uint256) internal virtual returns (euint16) {
+        return FHE.randEuint16();
+    }
+
+    function _consumeItem(uint256 itemId) private returns (Collectible memory item) {
+        item = collectibles[itemId];
+        if (item.owner != msg.sender) revert NotItemOwner(itemId);
+        delete collectibles[itemId];
+    }
 
     function _roundHandleList(Table storage t) private view returns (bytes32[] memory h) {
         h = new bytes32[](4);

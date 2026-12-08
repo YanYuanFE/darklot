@@ -338,7 +338,7 @@ export default function App() {
     chain.dismiss()
   }
   const status = !game
-    ? t('Tonight, on the east quay: one lot, eight crates, contents unknown.', '今夜，东码头：一批货，八个箱子，内容未知。')
+    ? null
     : game.phase === 'seating'
       ? tableMode === 'pvp'
         ? t(`Waiting for players: ${game.seated} of 4 seated.`, `等待玩家：已坐 ${game.seated}/4。`)
@@ -389,16 +389,20 @@ export default function App() {
 
         <div className={cn('grid gap-3 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-4', showBidDock && 'md:grid-cols-[minmax(0,1fr)_16rem]')}>
           <div className="space-y-3">
-            <div className="relative">
-              <Scene game={game} highlights={showBidDock ? highlights : undefined} />
-              <div className="absolute top-0 left-0 w-[34%] space-y-1 p-3 text-sm [text-shadow:0_1px_8px_#000,0_0_2px_#000]">
-                {game && game.phase !== 'seating' && !showBidDock && <p className="font-display text-xl">{t(`Round ${Math.min(game.round, ROUNDS)} of ${ROUNDS}`, `第 ${Math.min(game.round, ROUNDS)}/${ROUNDS} 轮`)}</p>}
-                <p className="hidden text-pretty text-foreground/85 sm:block">{status}</p>
-              </div>
-              {game && <span className="absolute top-3 right-3 rounded-full bg-background/80 px-2.5 py-0.5 text-xs">{MODE_INFO[tableMode].label}</span>}
-            </div>
-            <p className={cn('px-1 text-pretty text-muted-foreground sm:hidden', showBidDock ? 'text-xs' : 'text-sm')}>{status}</p>
-            {game && showBidDock && <TableIntel game={game} notes={currentNotes} />}
+            {game && game.phase !== 'seating' && (
+              <>
+                <div className="relative">
+                  <Scene game={game} highlights={showBidDock ? highlights : undefined} />
+                  <div className="absolute top-0 left-0 w-[34%] space-y-1 p-3 text-sm [text-shadow:0_1px_8px_#000,0_0_2px_#000]">
+                    {!showBidDock && <p className="font-display text-xl">{t(`Round ${Math.min(game.round, ROUNDS)} of ${ROUNDS}`, `第 ${Math.min(game.round, ROUNDS)}/${ROUNDS} 轮`)}</p>}
+                    <p className="hidden text-pretty text-foreground/85 sm:block">{status}</p>
+                  </div>
+                  <span className="absolute top-3 right-3 rounded-full bg-background/80 px-2.5 py-0.5 text-xs">{MODE_INFO[tableMode].label}</span>
+                </div>
+                <p className={cn('px-1 text-pretty text-muted-foreground sm:hidden', showBidDock ? 'text-xs' : 'text-sm')}>{status}</p>
+                {showBidDock && <TableIntel game={game} notes={currentNotes} />}
+              </>
+            )}
 
             {!game ? (
               <div className="space-y-5 rounded-md border bg-card p-5">
@@ -442,6 +446,12 @@ export default function App() {
               </div>
             ) : (
               <>
+                {game.phase === 'seating' && (
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 px-1 text-sm">
+                    <p role="status">{status}</p>
+                    <span className="text-xs text-muted-foreground">{MODE_INFO[tableMode].label}</span>
+                  </div>
+                )}
                 {!showBidDock && <Seats game={game} showBids={showBids && game.phase === 'settled'} />}
                 {game.phase === 'seating' && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4">

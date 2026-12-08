@@ -28,8 +28,7 @@ describe("DarkLot", function () {
     p = await ethers.getSigners();
     token = (await (await ethers.getContractFactory("TestCUSDT")).deploy()) as unknown as TestCUSDT;
     tokenAddr = await token.getAddress();
-    game = (await (await ethers.getContractFactory("DarkLot")).deploy(tokenAddr)) as unknown as DarkLot;
-    addr = await game.getAddress();
+    await deployGame("DarkLot");
     for (let i = 0; i < 8; i++) {
       await (await token.mint(p[i].address, 5 * PRICE)).wait();
       await buyTickets(p[i], 3);
@@ -37,6 +36,11 @@ describe("DarkLot", function () {
   });
 
   // ------------------------------------------------------------------ helpers
+
+  async function deployGame(name: "DarkLot" | "DarkLotCollectiblesFixture") {
+    game = (await (await ethers.getContractFactory(name)).deploy(tokenAddr)) as unknown as DarkLot;
+    addr = await game.getAddress();
+  }
 
   /** Sends `pay` cUSDT units with a request for `n` tickets; returns the purchase id and the token tx receipt. */
   async function orderTickets(s: HardhatEthersSigner, n: number, pay = n * PRICE) {
@@ -449,9 +453,9 @@ describe("DarkLot", function () {
       expect(r).to.deep.eq({ leader: 1, sold: true, price: R, value: total });
 
       const cost = Math.floor((R * 105) / 100);
-      expect(await game.balanceOf(p[1].address)).to.eq(BigInt(1000 + total - cost));
+      expect(await game.balanceOf(p[1].address)).to.eq(BigInt(1000 - cost));
       for (const i of [0, 2, 3]) expect(await game.balanceOf(p[i].address)).to.eq(1000n);
-      expect(await game.house()).to.eq(BigInt(-4000 - (total - cost)));
+      expect(await game.house()).to.eq(BigInt(-4000 + cost));
       expect(await game.auctionProfit(p[1].address)).to.eq(BigInt(total - cost));
       expect(await game.lotsWon(p[1].address)).to.eq(1n);
       // Season score: every seat played a lot, only the winner has a profit.
@@ -512,6 +516,7 @@ describe("DarkLot", function () {
       for (let i = 0; i < 4; i++) expect(await game.balanceOf(p[i].address)).to.eq(1000n);
       expect(await game.house()).to.eq(-4000n);
       expect((await game.tableInfo(id)).phase).to.eq(3n);
+      await expect(game.claimLotItems(id, "0x", "0x")).to.be.revertedWithCustomError(game, "LotNotSold");
     });
 
     it("private feedback: Informant gets 4 buckets, others whether they reach 75%", async function () {
@@ -551,6 +556,147 @@ describe("DarkLot", function () {
         "bid (round 2)",
         (await (await game.connect(p[0]).bid(id, enc.handles[0], ZERO, enc.inputProof, SAMPLE, 0)).wait())!,
       );
+    });
+  });
+
+  describe("collectibles", function () {
+    const roles = [COUNTER, COUNTER, COUNTER, COUNTER];
+
+    async function proofForLot(id: bigint) {
+      return fhevm.publicDecrypt(Array.from(await game.lotItemHandles(id)));
+    }
+
+    async function wonLot() {
+      const id = await seat(roles);
+      const sale = await round(id, [380, 0, 0, 0]);
+      const proof = await proofForLot(id);
+      await game.claimLotItems(id, proof.abiEncodedClearValues, proof.decryptionProof);
+      const itemIds = Array.from({ length: 8 }, (_, slot) => id * 8n + BigInt(slot));
+      return { id, sale, proof, itemIds };
+    }
+
+    async function useRecipeFixture() {
+      await deployGame("DarkLotCollectiblesFixture");
+      for (const player of p.slice(0, 4)) {
+        // The original setup left 2 cUSDT in each wallet; the new game needs 3 tickets.
+        await (await token.mint(player.address, PRICE)).wait();
+        await buyTickets(player, 3);
+      }
+    }
+
+    it("registers the eight verified items for the winner once, even if someone else submits the proof", async function () {
+      const id = await seat(roles);
+      await expect(game.claimLotItems(id, "0x", "0x")).to.be.revertedWithCustomError(game, "LotNotSold");
+      const { items } = await lotTruth(id);
+      await round(id, [0, 380, 0, 0]);
+
+      const { abiEncodedClearValues, decryptionProof } = await proofForLot(id);
+      const forged = coder.encode(
+        ["tuple(uint8 tier,uint8 value,bool fake)[8]"],
+        [items.map((item, i) => [item.tier, i === 0 ? item.value + 1 : item.value, item.fake])],
+      );
+      await expect(game.claimLotItems(id, forged, decryptionProof)).to.be.reverted;
+      expect(await game.lotItemsClaimed(id)).to.eq(false);
+      await expect(game.connect(p[9]).claimLotItems(id, abiEncodedClearValues, decryptionProof))
+        .to.emit(game, "LotItemsClaimed")
+        .withArgs(id, p[1].address);
+      expect(await game.lotItemsClaimed(id)).to.eq(true);
+      for (const [slot, item] of items.entries()) {
+        expect(await game.collectibles(id * 8n + BigInt(slot))).to.deep.eq([
+          p[1].address,
+          BigInt(item.tier),
+          BigInt(item.value),
+          item.fake,
+        ]);
+      }
+      await expect(game.claimLotItems(id, abiEncodedClearValues, decryptionProof)).to.be.revertedWithCustomError(
+        game,
+        "LotItemsAlreadyClaimed",
+      );
+    });
+
+    it("pays verified chip values once and rejects duplicate ids, repeat sales, and sales by a non-owner", async function () {
+      const { id, sale, proof, itemIds } = await wonLot();
+      const player = p[0].address;
+      const balance = await game.balanceOf(player);
+      const house = await game.house();
+      const score = await game.seasonProfit(1, player);
+      const first = itemIds[0];
+      await expect(game.connect(p[1]).sellItems([first])).to.be.revertedWithCustomError(game, "NotItemOwner");
+      await expect(game.sellItems([first, first])).to.be.revertedWithCustomError(game, "NotItemOwner");
+      expect((await game.collectibles(first)).owner).to.eq(player);
+      expect(await game.balanceOf(player)).to.eq(balance);
+      expect(await game.house()).to.eq(house);
+
+      await expect(game.sellItems(itemIds)).to.emit(game, "ItemsSold").withArgs(player, itemIds, sale.value);
+      expect(await game.balanceOf(player)).to.eq(balance + BigInt(sale.value));
+      expect(await game.house()).to.eq(house - BigInt(sale.value));
+      expect(await game.seasonProfit(1, player)).to.eq(score);
+      await expect(game.sellItems([first]))
+        .to.be.revertedWithCustomError(game, "NotItemOwner")
+        .withArgs(first);
+      await expect(game.redeemItems(1, itemIds.slice(0, 3))).to.be.revertedWithCustomError(game, "NotItemOwner");
+      await expect(
+        game.claimLotItems(id, proof.abiEncodedClearValues, proof.decryptionProof),
+      ).to.be.revertedWithCustomError(game, "LotItemsAlreadyClaimed");
+    });
+
+    it("exchanges only three distinct genuine Rare items, removing them from all subsequent sales and recipes", async function () {
+      await useRecipeFixture();
+      const { itemIds } = await wonLot();
+      const [first, second, third, forgery] = itemIds;
+      const player = p[0].address;
+      const genuine = [first, second, third];
+      const recipe = await game.SAMPLE_VOUCHER_RECIPE();
+      const balance = await game.balanceOf(player);
+
+      await expect(game.redeemItems(recipe + 1n, genuine)).to.be.revertedWithCustomError(game, "BadRecipe");
+      await expect(game.redeemItems(recipe, [first, second])).to.be.revertedWithCustomError(game, "BadRecipe");
+      await expect(game.redeemItems(recipe, [first, second, forgery])).to.be.revertedWithCustomError(game, "BadRecipe");
+      await expect(game.redeemItems(recipe, [first, second, first])).to.be.revertedWithCustomError(
+        game,
+        "NotItemOwner",
+      );
+      expect(await game.sampleVouchers(player)).to.eq(0n);
+      await expect(game.redeemItems(recipe, genuine)).to.emit(game, "ItemsRedeemed").withArgs(player, recipe, genuine);
+      expect(await game.sampleVouchers(player)).to.eq(1n);
+      expect(await game.balanceOf(player)).to.eq(balance);
+      expect((await game.collectibles(forgery)).owner).to.eq(player);
+      for (const itemId of genuine) expect((await game.collectibles(itemId)).owner).to.eq(ethers.ZeroAddress);
+      await expect(game.redeemItems(recipe, genuine)).to.be.revertedWithCustomError(game, "NotItemOwner");
+      await expect(game.sellItems(genuine)).to.be.revertedWithCustomError(game, "NotItemOwner");
+    });
+
+    it("refunds a reserved Sample voucher on an early sale and spends it when the next round begins", async function () {
+      await useRecipeFixture();
+      const { itemIds } = await wonLot();
+      const player = p[0];
+      await game.redeemItems(await game.SAMPLE_VOUCHER_RECIPE(), itemIds.slice(0, 3));
+
+      async function reserveVoucher(id: bigint) {
+        const { handles, inputProof } = await fhevm.createEncryptedInput(addr, player.address).add16(0).encrypt();
+        return game.bidWithSampleVoucher(id, handles[0], inputProof);
+      }
+
+      const earlyId = await seat(roles, [SAMPLE]);
+      await reserveVoucher(earlyId);
+      expect(await game.sampleVouchers(player.address)).to.eq(0n);
+      await bidAll(earlyId, [null, 380, 0, 0]);
+      await game.closeRound(earlyId);
+      expect((await finalize(earlyId)).sold).to.eq(true);
+      expect(await game.sampleVouchers(player.address)).to.eq(1n);
+
+      const continuedId = await seat(roles, [SAMPLE]);
+      await reserveVoucher(continuedId);
+      await bidAll(continuedId, [null, 0, 0, 0]);
+      await game.closeRound(continuedId);
+      expect((await finalize(continuedId)).sold).to.eq(false);
+      expect((await game.tableInfo(continuedId)).round).to.eq(2n);
+      const [firstSample, sample] = await game.seatScouts(continuedId, 0);
+      expect(Number(sample) >> 6).to.eq(SAMPLE);
+      expect(sample & 7n).not.to.eq(firstSample & 7n);
+      expect(await game.sampleVouchers(player.address)).to.eq(0n);
+      await expect(reserveVoucher(continuedId)).to.be.revertedWithCustomError(game, "NoSampleVoucher");
     });
   });
 });
