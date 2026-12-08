@@ -9,7 +9,7 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 contract LotProbe is ZamaEthereumConfig {
     uint8 public constant SLOTS = 8;
     uint8 public constant SEATS = 4;
-    uint16 public constant BID_CAP = 380; // floor(400 * 100 / 105)
+    uint16 public constant BID_CAP = 400;
 
     // Role ids follow engine.ts ROLES order.
     uint8 public constant EYE = 0;

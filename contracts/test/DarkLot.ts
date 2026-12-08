@@ -3,7 +3,7 @@ import type { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signer
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { expect } from "chai";
 import { ethers, fhevm } from "hardhat";
-import type { DarkLot, TestCUSDT } from "../types";
+import type { DarkLot, DarkLotCollectiblesFixture, TestCUSDT } from "../types";
 
 const [EYE, COUNTER, SCAVENGER, RUNNER, OWL, APPRAISER, INFORMANT] = [0, 1, 2, 3, 4, 5, 6];
 const [NONE, APPRAISE, SAMPLE, GLIMPSE] = [0, 1, 2, 3];
@@ -11,6 +11,8 @@ const [BOTS, PVP] = [0, 1];
 const ZERO = ethers.ZeroHash;
 const GLOBAL_LIMIT = 20_000_000;
 const PRICE = 1_000_000; // 1 cUSDT per ticket
+const BID_CAP = 400;
+const GRANT = 10_000n;
 const coder = ethers.AbiCoder.defaultAbiCoder();
 
 describe("DarkLot", function () {
@@ -225,23 +227,27 @@ describe("DarkLot", function () {
   // ------------------------------------------------------------------ chips
 
   describe("chips", function () {
-    it("grants 1,000 on first join, locks the stake, and rejects a seat it cannot afford", async function () {
+    it("grants 10,000 chips once and locks a stake each time the player joins", async function () {
+      expect(await game.GRANT()).to.eq(GRANT);
       await seat([COUNTER, COUNTER, COUNTER, COUNTER]);
-      expect(await game.balanceOf(p[0].address)).to.eq(600n);
-      expect(await game.house()).to.eq(-4000n);
+      expect(await game.balanceOf(p[0].address)).to.eq(GRANT - 400n);
+      expect(await game.house()).to.eq(-4n * GRANT);
 
       await (await join(p[0], COUNTER)).wait(); // table 2
-      expect(await game.balanceOf(p[0].address)).to.eq(200n);
+      expect(await game.balanceOf(p[0].address)).to.eq(GRANT - 800n);
+      expect(await game.house()).to.eq(-4n * GRANT);
       await expect(join(p[0], COUNTER)).to.be.revertedWithCustomError(game, "AlreadySeated");
-      for (let i = 4; i < 7; i++) await (await join(p[i], COUNTER)).wait();
-      await expect(join(p[0], COUNTER)).to.be.revertedWithCustomError(game, "InsufficientChips"); // 200 < 400
     });
 
     it("relief: only below a seat's cost, once per 24 hours", async function () {
+      await deployGame("DarkLotCollectiblesFixture");
+      await buyTickets(p[0], 2);
+      const fixture = game as unknown as DarkLotCollectiblesFixture;
       await expect(game.connect(p[0]).claimRelief()).to.be.revertedWithCustomError(game, "ReliefNotAllowed"); // unregistered
-      await seat([COUNTER, COUNTER, COUNTER, COUNTER]);
-      await expect(game.connect(p[0]).claimRelief()).to.be.revertedWithCustomError(game, "ReliefNotAllowed"); // 600 >= 400
-      await (await join(p[0], COUNTER)).wait(); // 200
+      await (await join(p[0], COUNTER)).wait();
+      await expect(game.connect(p[0]).claimRelief()).to.be.revertedWithCustomError(game, "ReliefNotAllowed");
+      await (await fixture.setChipBalance(p[0].address, 200)).wait();
+      await expect(join(p[0], COUNTER, NONE, PVP)).to.be.revertedWithCustomError(game, "InsufficientChips");
 
       await (await game.connect(p[0]).claimRelief()).wait();
       expect(await game.balanceOf(p[0].address)).to.eq(400n);
@@ -282,7 +288,7 @@ describe("DarkLot", function () {
       for (let i = 0; i < 3; i++) await (await join(p[i], [EYE, OWL, RUNNER][i], SAMPLE)).wait();
       expect(await game.tickets(p[0].address)).to.eq(2n);
       await expect(game.connect(p[0]).leave(0)).to.emit(game, "Left").withArgs(0n, p[0].address);
-      expect(await game.balanceOf(p[0].address)).to.eq(1000n);
+      expect(await game.balanceOf(p[0].address)).to.eq(GRANT);
       expect(await game.tickets(p[0].address)).to.eq(3n);
 
       // Seat 2 moved into seat 0 with its role; seat 2 is empty.
@@ -322,7 +328,7 @@ describe("DarkLot", function () {
 
       const { items, total, reserve } = await lotTruth(id);
       expect(total).to.eq(items.reduce((s, it) => s + it.value, 0));
-      expect(reserve).to.eq(Math.min(Math.floor((total * 80) / 100), 380));
+      expect(reserve).to.eq(Math.min(Math.floor((total * 80) / 100), BID_CAP));
 
       const h = await game.lotHandles(id);
       expect(Number(await fhevm.publicDecryptEuint(FhevmType.euint8, h.scrapCount))).to.eq(
@@ -415,22 +421,22 @@ describe("DarkLot", function () {
   // ------------------------------------------------------------------ bids
 
   describe("bids", function () {
-    it("caps at 380, never goes down, carries over when missed, and a round-1 miss is 0", async function () {
+    it("caps at the full stake, never goes down, carries over when missed, and a round-1 miss is 0", async function () {
       const id = await seat([COUNTER, COUNTER, COUNTER, COUNTER]);
-      await bidAll(id, [1000, 200, null, null]);
+      await bidAll(id, [1000, 201, null, null]);
       await expect(bid(id, p[0], 1)).to.be.revertedWithCustomError(game, "AlreadyBid");
       await expect(bid(id, p[5], 1)).to.be.revertedWithCustomError(game, "NotSeated");
       await expect(game.closeRound(id)).to.be.revertedWithCustomError(game, "RoundStillOpen");
       await time.increase(120);
       await expect(bid(id, p[2], 1)).to.be.revertedWithCustomError(game, "DeadlinePassed");
       await (await game.connect(p[9]).closeRound(id)).wait(); // anyone, after the deadline
-      expect(await user16((await game.seatHandles(id, 0))[0], p[0])).to.eq(380);
+      expect(await user16((await game.seatHandles(id, 0))[0], p[0])).to.eq(BID_CAP);
 
-      // 380 < 2 * 200: stays open.
+      // 400 < 2 * 201: stays open.
       expect(await finalize(id)).to.deep.eq({ leader: 0, sold: false, price: 0, value: 0 });
       expect((await game.seatHandles(id, 2))[0]).to.eq(ZERO); // never bid: uninitialized, which FHE ops read as 0
       await bidAll(id, [null, 5, null, null]);
-      expect(await user16((await game.seatHandles(id, 1))[0], p[1])).to.eq(200);
+      expect(await user16((await game.seatHandles(id, 1))[0], p[1])).to.eq(201);
     });
 
     it("on a tie the earlier submission leads, and a carried bid keeps its place", async function () {
@@ -452,14 +458,14 @@ describe("DarkLot", function () {
       const r = await round(id, [half, R, half, 0]);
       expect(r).to.deep.eq({ leader: 1, sold: true, price: R, value: total });
 
-      const cost = Math.floor((R * 105) / 100);
-      expect(await game.balanceOf(p[1].address)).to.eq(BigInt(1000 - cost));
-      for (const i of [0, 2, 3]) expect(await game.balanceOf(p[i].address)).to.eq(1000n);
-      expect(await game.house()).to.eq(BigInt(-4000 + cost));
-      expect(await game.auctionProfit(p[1].address)).to.eq(BigInt(total - cost));
+      expect(await game.FEE_PCT()).to.eq(0n);
+      expect(await game.balanceOf(p[1].address)).to.eq(GRANT - BigInt(R));
+      for (const i of [0, 2, 3]) expect(await game.balanceOf(p[i].address)).to.eq(GRANT);
+      expect(await game.house()).to.eq(-4n * GRANT + BigInt(R));
+      expect(await game.auctionProfit(p[1].address)).to.eq(BigInt(total - R));
       expect(await game.lotsWon(p[1].address)).to.eq(1n);
       // Season score: every seat played a lot, only the winner has a profit.
-      expect(await game.seasonProfit(1, p[1].address)).to.eq(BigInt(total - cost));
+      expect(await game.seasonProfit(1, p[1].address)).to.eq(BigInt(total - R));
       expect(await game.seasonProfit(1, p[0].address)).to.eq(0n);
       for (let i = 0; i < 4; i++) expect(await game.seasonLots(1, p[i].address)).to.eq(1n);
       const info = await game.tableInfo(id);
@@ -482,7 +488,6 @@ describe("DarkLot", function () {
       const id = await seat([COUNTER, COUNTER, COUNTER, COUNTER]);
       const { total, reserve: R } = await lotTruth(id);
       const k = Math.ceil(R / 8);
-      if (8 * k > 380) this.skip();
       const half = Math.floor(R / 2);
 
       expect((await round(id, [half + 1, R, half, 0])).sold).to.eq(false);
@@ -501,7 +506,6 @@ describe("DarkLot", function () {
       const id = await seat([COUNTER, COUNTER, COUNTER, COUNTER]);
       const { total, reserve: R } = await lotTruth(id);
       const k = Math.ceil(R / 8);
-      if (8 * k > 380) this.skip();
       expect(await round(id, [0, 0, 0, 0])).to.deep.eq({ leader: 0, sold: false, price: 0, value: 0 });
       expect(await round(id, [5 * k, 8 * k, 0, 0])).to.deep.eq({ leader: 1, sold: true, price: 8 * k, value: total });
     });
@@ -513,8 +517,8 @@ describe("DarkLot", function () {
       expect((await round(id, [null, null, null, null])).sold).to.eq(false);
       expect(await round(id, [null, null, null, null])).to.deep.eq({ leader: 1, sold: false, price: 0, value: 0 });
 
-      for (let i = 0; i < 4; i++) expect(await game.balanceOf(p[i].address)).to.eq(1000n);
-      expect(await game.house()).to.eq(-4000n);
+      for (let i = 0; i < 4; i++) expect(await game.balanceOf(p[i].address)).to.eq(GRANT);
+      expect(await game.house()).to.eq(-4n * GRANT);
       expect((await game.tableInfo(id)).phase).to.eq(3n);
       await expect(game.claimLotItems(id, "0x", "0x")).to.be.revertedWithCustomError(game, "LotNotSold");
     });
@@ -568,7 +572,7 @@ describe("DarkLot", function () {
 
     async function wonLot() {
       const id = await seat(roles);
-      const sale = await round(id, [380, 0, 0, 0]);
+      const sale = await round(id, [BID_CAP, 0, 0, 0]);
       const proof = await proofForLot(id);
       await game.claimLotItems(id, proof.abiEncodedClearValues, proof.decryptionProof);
       const itemIds = Array.from({ length: 8 }, (_, slot) => id * 8n + BigInt(slot));
@@ -588,7 +592,7 @@ describe("DarkLot", function () {
       const id = await seat(roles);
       await expect(game.claimLotItems(id, "0x", "0x")).to.be.revertedWithCustomError(game, "LotNotSold");
       const { items } = await lotTruth(id);
-      await round(id, [0, 380, 0, 0]);
+      await round(id, [0, BID_CAP, 0, 0]);
 
       const { abiEncodedClearValues, decryptionProof } = await proofForLot(id);
       const forged = coder.encode(
@@ -681,7 +685,7 @@ describe("DarkLot", function () {
       const earlyId = await seat(roles, [SAMPLE]);
       await reserveVoucher(earlyId);
       expect(await game.sampleVouchers(player.address)).to.eq(0n);
-      await bidAll(earlyId, [null, 380, 0, 0]);
+      await bidAll(earlyId, [null, BID_CAP, 0, 0]);
       await game.closeRound(earlyId);
       expect((await finalize(earlyId)).sold).to.eq(true);
       expect(await game.sampleVouchers(player.address)).to.eq(1n);

@@ -30,34 +30,47 @@ export function Mark({ className }: { className?: string }) {
 }
 
 export function SiteHeader({ current, children, compact }: { current: Page; children?: ReactNode; compact?: boolean }) {
+  const play = current === 'play'
   return (
-    <header className={cn('mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-y-2 px-4 py-4', compact ? 'gap-x-3 sm:gap-x-6' : 'gap-x-6')}>
-      <Link href="/" className="flex items-center gap-2 font-display text-3xl tracking-wide">
-        <Mark className="size-8" />
+    <header className={cn('mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:gap-x-5', compact ? 'py-2' : 'py-4', play && 'max-[360px]:gap-x-1.5 max-[360px]:px-3')}>
+      <Link href="/" className={cn('flex shrink-0 items-center gap-1.5 font-display text-2xl sm:text-3xl', play && 'max-[360px]:gap-1 max-[360px]:text-xl')}>
+        <Mark className={cn('size-7 sm:size-8', play && 'max-[360px]:size-5')} />
         DarkLot
       </Link>
-      <nav aria-label={t('Site', '站点导航')} className="order-last flex w-full flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-6 lg:order-0 lg:w-auto lg:flex-1">
+      <nav aria-label={t('Site', '站点导航')} className={cn('order-2 flex w-full items-stretch gap-1 border-b max-sm:justify-between sm:gap-3 lg:order-1 lg:w-auto lg:flex-1 lg:border-0', compact && 'max-sm:hidden')}>
         {LINKS.map((l) => (
           <Link
             key={l.page}
             href={l.href}
             aria-current={current === l.page ? 'page' : undefined}
-            className={cn('whitespace-nowrap text-sm hover:text-foreground', current === l.page ? 'text-foreground underline decoration-primary decoration-2 underline-offset-8' : 'text-muted-foreground')}
+            className={cn(
+              'flex items-center justify-center whitespace-nowrap border-b-2 px-1.5 pb-2 pt-1.5 text-xs font-medium hover:text-foreground sm:px-2 sm:text-sm',
+              current === l.page ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground',
+            )}
           >
             {l.label}
           </Link>
         ))}
       </nav>
-      <div className={cn('flex items-center', compact ? 'gap-2 sm:gap-4' : 'gap-4')}>
-        {children}
+      {children && (
+        <div className={cn('order-3 w-full justify-end lg:order-2 lg:w-auto', compact ? 'hidden md:flex' : 'flex')}>
+          {children}
+        </div>
+      )}
+      <div className={cn('order-1 ml-auto flex items-center gap-2 sm:gap-3 lg:order-3 lg:ml-0', play && 'max-[360px]:gap-1.5')}>
         <button
-          className="text-sm text-muted-foreground hover:text-foreground"
+          className="min-h-9 rounded-md px-1.5 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
           lang={lang === 'zh' ? 'en' : 'zh-CN'}
           onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
         >
           {lang === 'zh' ? 'EN' : '中文'}
         </button>
-        <ConnectButton label={compact ? t('Wallet', '钱包') : undefined} showBalance={false} chainStatus="icon" accountStatus="avatar" />
+        <ConnectButton
+          label={t('Wallet', '钱包')}
+          showBalance={false}
+          chainStatus={play ? { smallScreen: 'name', largeScreen: 'full' } : 'icon'}
+          accountStatus="avatar"
+        />
       </div>
     </header>
   )

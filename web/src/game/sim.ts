@@ -101,9 +101,9 @@ assert.deepStrictEqual(resolveRound([10, 21, 5, 0], 1, 30), { leader: 1, top: 21
 assert.strictEqual(resolveRound([10, 16, 5, 0], 2, 0).closed, true) // 1.6x exactly
 assert.strictEqual(resolveRound([10, 15, 5, 0], 2, 0).closed, false)
 assert.deepStrictEqual(resolveRound([10, 15, 5, 0], 3, 20), { leader: 1, top: 15, second: 10, closed: true, sold: false })
-assert.deepStrictEqual(settle(190, 100, 2, true).net, [-10, -10, 75, -10])
+assert.deepStrictEqual(settle(190, 100, 2, true).net, [-10, -10, 80, -10])
 assert.deepStrictEqual(settle(190, 100, 2, false), { net: [-10, -10, -10, -10], house: 40 })
-assert.strictEqual(BID_CAP, 380)
+assert.strictEqual(BID_CAP, 400)
 {
   // Owl sees every visible tier before round 3; nothing before.
   const lot = genLot(mulberry32(3))

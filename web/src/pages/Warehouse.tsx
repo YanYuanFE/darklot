@@ -1,5 +1,5 @@
 import { ConnectButton } from '@rainbow-me/rainbowkit'
-import { ArrowRight, Check, Coins, PackageOpen, RefreshCw, Search } from 'lucide-react'
+import { ArrowDown, ArrowRight, Check, Coins, Package, PackageOpen, RefreshCw, Search, Ticket, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import { useAccount, useSwitchChain } from 'wagmi'
@@ -30,19 +30,16 @@ function ItemCard({ item, selected, disabled, toggle }: {
       disabled={disabled}
       onClick={toggle}
       className={cn(
-        'group flex h-full w-full flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        'flex h-full w-full flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         selected ? 'border-primary ring-1 ring-primary/55' : 'enabled:hover:border-primary/55',
       )}
     >
-      <div
-        className="relative grid aspect-[4/3] w-full place-items-center overflow-hidden"
-        style={{ background: `radial-gradient(ellipse at 50% 60%, ${color}2c, transparent 73%), #0e1b24` }}
-      >
+      <div className="relative grid aspect-[4/3] w-full place-items-center overflow-hidden border-b bg-background/60">
         <img
           src={`/art/item-${item.tier}-${itemKind(item)}.png`}
           alt=""
           loading="lazy"
-          className="size-[72%] object-contain drop-shadow-lg motion-safe:transition-transform motion-safe:group-hover:-translate-y-1"
+          className="size-[76%] object-contain drop-shadow-lg"
         />
         <span className={cn(
           'absolute right-2.5 top-2.5 grid size-5 place-items-center rounded border',
@@ -103,17 +100,19 @@ function WarehouseAccount({ user }: { user: Address }) {
   ) : action && <p role="status" className="text-sm text-muted-foreground">{message}</p>
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-6">
       {data && (
-        <dl className="grid grid-cols-3 divide-x rounded-lg border bg-card">
+        <dl className="grid grid-cols-3 divide-x overflow-hidden rounded-xl border bg-card">
           {([
-            [t('Collectibles', '在库藏品'), data.items.length],
-            [t('Chip balance', '可用筹码'), data.balance],
-            [t('Sample Vouchers', '随机抽检券'), data.vouchers],
-          ] as const).map(([label, count]) => (
-            <div key={label} className="min-w-0 px-3 py-3 sm:px-5">
-              <dt className="text-sm leading-tight text-muted-foreground">{label}</dt>
-              <dd className="mt-1 break-all font-display text-2xl leading-tight tabular-nums sm:text-3xl">{format.format(count)}</dd>
+            [t('Collectibles', '在库藏品'), data.items.length, Package],
+            [t('Chip balance', '可用筹码'), data.balance, Coins],
+            [t('Sample Vouchers', '随机抽检券'), data.vouchers, Ticket],
+          ] as const).map(([label, count, Icon]) => (
+            <div key={label} className="grid min-w-0 gap-2 px-3 py-3 sm:px-5 sm:py-4">
+              <dt className="flex flex-col items-start gap-1.5 text-xs font-medium leading-tight text-muted-foreground sm:flex-row sm:items-center sm:gap-2 sm:text-sm">
+                <Icon className="size-4 shrink-0 text-primary" aria-hidden /> {label}
+              </dt>
+              <dd className="self-end font-display text-2xl leading-tight tabular-nums wrap-anywhere sm:text-3xl">{format.format(count)}</dd>
             </div>
           ))}
         </dl>
@@ -130,18 +129,18 @@ function WarehouseAccount({ user }: { user: Address }) {
       )}
 
       {data?.pendingLots.length ? (
-        <section aria-labelledby="pending-lots" className="rounded-lg border border-primary/30 bg-card px-4 py-4 sm:px-5">
-          <h2 id="pending-lots" className="mb-2 flex items-center gap-2 font-semibold">
+        <section aria-labelledby="pending-lots" className="rounded-xl border border-primary/30 bg-card px-4 py-4 sm:px-5">
+          <h2 id="pending-lots" className="mb-2 flex items-center gap-2 text-lg font-semibold">
             <PackageOpen className="size-4 text-primary" aria-hidden /> {t('Ready to claim', '待领取')}
           </h2>
           <ul className="divide-y">
             {data.pendingLots.map(({ id, value }) => (
-              <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
                   <p className="font-medium">{lotName(id)}</p>
                   <p className="text-sm text-muted-foreground">{t(`${SLOTS} collectibles · worth ${chips(value)}`, `${SLOTS} 件藏品 · 价值 ${chips(value)}`)}</p>
                 </div>
-                <Button disabled={locked} onClick={() => submit({ kind: 'claim', lotId: id })}>
+                <Button className="h-9" disabled={locked} onClick={() => submit({ kind: 'claim', lotId: id })}>
                   {transaction.isPending && transaction.variables?.kind === 'claim' && transaction.variables.lotId === id
                     ? t('Claiming…', '正在领取…')
                     : t('Claim lot', '领取整仓')}
@@ -154,12 +153,19 @@ function WarehouseAccount({ user }: { user: Address }) {
       ) : action === 'claim' && <div className="rounded-lg border bg-card px-4 py-3">{feedback}</div>}
 
       <section aria-labelledby="collectibles" aria-busy={isPending || undefined}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b pb-2">
+        <div className={cn('mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b bg-background pb-2', !!picked.length && 'sticky top-0 z-10 pt-2 md:static md:pt-0')}>
           <h2 id="collectibles" className="text-xl font-semibold">{t('Collectibles', '藏品')}</h2>
-          <Button variant="ghost" disabled={isFetching || transaction.isPending} onClick={() => void refetch()}>
-            <RefreshCw className={cn('size-3.5', isFetching && 'motion-safe:animate-spin')} />
-            {t('Refresh', '刷新')}
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {!!picked.length && (
+              <Button variant="secondary" className="md:hidden" onClick={() => document.getElementById('selection-h')?.focus()}>
+                {t(`${picked.length} selected`, `已选 ${picked.length} 件`)} <ArrowDown aria-hidden />
+              </Button>
+            )}
+            <Button variant="ghost" disabled={isFetching || transaction.isPending} onClick={() => void refetch()}>
+              <RefreshCw className={cn('size-3.5', isFetching && 'motion-safe:animate-spin')} />
+              {t('Refresh', '刷新')}
+            </Button>
+          </div>
         </div>
         {isError && (
           <p role="alert" className="mb-3 rounded-lg border border-destructive/40 bg-card p-3 text-sm">
@@ -176,18 +182,19 @@ function WarehouseAccount({ user }: { user: Address }) {
           </div>
         )}
         {data && !data.items.length && (
-          <div className="rounded-lg border bg-card p-5">
-            <p className="font-semibold">{t('No collectibles in storage yet.', '仓库里还没有藏品。')}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {data.pendingLots.length
-                ? t('Claim a lot above to store its collectibles here.', '领取上方的整仓，即可把藏品放进这里。')
-                : t('Win a lot at auction to start your collection.', '在拍卖中赢下一仓货，就可以开始收藏。')}
-            </p>
-            {!data.pendingLots.length && (
-              <Link href="/play" className={buttonVariants({ variant: 'link', className: 'mt-2 px-0' })}>
-                {t('Go to the auction', '前往拍卖大厅')} <ArrowRight />
-              </Link>
-            )}
+          <div className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-6 text-center sm:py-8">
+            <img src="/art/crate-open.png" alt="" className="size-20 object-contain sm:size-24" />
+            <div>
+              <p className="text-lg font-semibold">{t('No collectibles yet', '还没有藏品')}</p>
+              <p className="mt-1 text-sm text-pretty text-muted-foreground">
+                {data.pendingLots.length
+                  ? t('Claim a lot above to store its collectibles here.', '领取上方的整仓，即可把藏品放进这里。')
+                  : t('Win a lot at auction to start your collection.', '在拍卖中赢下一仓货，就可以开始收藏。')}
+              </p>
+            </div>
+            {!data.pendingLots.length && <Link href="/play" className={buttonVariants({ size: 'lg' })}>
+              {t('Go to the auction', '前往拍卖大厅')} <ArrowRight aria-hidden />
+            </Link>}
           </div>
         )}
         {data && (data.items.length > 0 || action === 'sell' || action === 'redeem') && (
@@ -204,16 +211,25 @@ function WarehouseAccount({ user }: { user: Address }) {
                 </li>
               ))}
             </ul>
-            <aside className="grid gap-3 rounded-lg border bg-card p-4 md:sticky md:top-4">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-semibold">{t('Manage selection', '处理选中藏品')}</h3>
-                <span aria-live="polite" className="text-sm tabular-nums text-muted-foreground">{t(`${picked.length} selected`, `已选 ${picked.length} 件`)}</span>
+            <aside className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 md:sticky md:top-4" aria-labelledby="selection-h">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <h3 id="selection-h" tabIndex={-1} className="scroll-mt-20 rounded-sm font-semibold focus:outline-2 focus:outline-offset-2 focus:outline-primary">
+                    {t('Manage selection', '处理选中藏品')}
+                  </h3>
+                  {!!picked.length && (
+                    <Button variant="ghost" size="sm" disabled={transaction.isPending} onClick={() => setSelected([])}>{t('Clear', '取消全选')}</Button>
+                  )}
+                </div>
+                <p aria-live="polite" className="mt-1 text-sm tabular-nums text-muted-foreground">
+                  {picked.length ? t(`${picked.length} selected · ${chips(proceeds)}`, `已选 ${picked.length} 件 · ${chips(proceeds)}`) : t('Select collectibles to sell or redeem.', '选择要出售或兑换的藏品。')}
+                </p>
               </div>
-              <Button size="lg" disabled={locked || !picked.length} onClick={() => submit({ kind: 'sell', itemIds: picked.map(({ id }) => id) })}>
-                <Coins /> {picked.length ? t(`Sell for ${chips(proceeds)}`, `出售 · ${chips(proceeds)}`) : t('Sell to the house', '出售给系统')}
+              <Button size="lg" className="h-10" disabled={locked || !picked.length} onClick={() => submit({ kind: 'sell', itemIds: picked.map(({ id }) => id) })}>
+                <Coins /> {t('Sell to the house', '出售给系统')}
               </Button>
               <div className="grid gap-2 border-t pt-3">
-                <Button variant="secondary" size="lg" disabled={locked || !canRedeem} onClick={() => submit({ kind: 'redeem', itemIds: picked.map(({ id }) => id) })}>
+                <Button variant="secondary" size="lg" className="h-10" disabled={locked || !canRedeem} onClick={() => submit({ kind: 'redeem', itemIds: picked.map(({ id }) => id) })}>
                   <Search /> {t('Redeem Sample Voucher', '兑换随机抽检券')}
                 </Button>
                 <p className="text-sm leading-snug text-muted-foreground">
@@ -236,22 +252,25 @@ export function Warehouse() {
   return (
     <>
       <SiteHeader current="warehouse" />
-      <main className="mx-auto grid max-w-6xl gap-5 px-4 pb-12">
-        <div className="relative isolate flex min-h-40 flex-col justify-end overflow-hidden rounded-lg border border-primary/25 bg-card px-5 py-5 sm:min-h-48 sm:px-8 sm:py-6">
-          <img src="/art/warehouse.jpg" alt="" className="absolute inset-0 -z-20 size-full object-cover object-[center_56%]" />
-          <div className="absolute inset-0 -z-10 bg-linear-to-r from-[#0e1b24] via-[#0e1b24]/85 to-[#0e1b24]/20" />
-          <h1 className="font-display text-4xl leading-tight text-foreground sm:text-5xl">{t('My Warehouse', '我的仓库')}</h1>
-          <p className="mt-1 text-sm text-foreground/80 sm:text-base">{t('Claim, keep, sell, or redeem the collectibles you win.', '领取拍下的藏品，留作收藏、出售换筹码，或兑换道具。')}</p>
+      <main className="mx-auto grid max-w-6xl gap-5 px-4 pb-12 pt-2 sm:gap-6 sm:pt-5">
+        <div>
+          <h1 className="font-display text-3xl text-balance sm:text-5xl">{t('My Warehouse', '我的仓库')}</h1>
+          <p className="mt-2 text-pretty text-muted-foreground">{t('Claim the collectibles you win, then keep, sell, or redeem them.', '领取拍下的藏品，留作收藏、出售换筹码，或兑换道具。')}</p>
         </div>
         {isConnected && address ? (
           <WarehouseAccount key={address} user={address} />
         ) : (
-          <section className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-4 sm:p-5">
-            <PackageOpen className="size-9 text-primary" aria-hidden />
-            <p className="min-w-48 flex-1 text-muted-foreground">
-              {isConnecting || isReconnecting ? t('Connecting wallet…', '正在连接钱包…') : t('Connect your wallet to view your lots and collectibles.', '连接钱包，查看你拍下的整仓和藏品。')}
-            </p>
-            <ConnectButton label={t('Connect wallet', '连接钱包')} />
+          <section aria-labelledby="warehouse-connect" className="grid items-center justify-items-start gap-4 rounded-xl border bg-card px-4 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:p-6">
+            <span className="grid size-11 place-items-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
+              <Wallet className="size-5" aria-hidden />
+            </span>
+            <div>
+              <h2 id="warehouse-connect" className="text-lg font-semibold">{t('Connect your wallet', '连接钱包')}</h2>
+              <p className="mt-1 text-sm text-pretty text-muted-foreground">
+                {isConnecting || isReconnecting ? t('Connecting wallet…', '正在连接钱包…') : t('Use the wallet you bid with to see your lots and collectibles.', '用参与竞拍的钱包查看整仓和藏品。')}
+              </p>
+            </div>
+            <ConnectButton label={t('Connect wallet', '连接钱包')} chainStatus="icon" />
           </section>
         )}
       </main>

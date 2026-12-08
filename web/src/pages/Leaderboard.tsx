@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { ArrowRight, ChevronLeft, ChevronRight, Coins, Trophy } from 'lucide-react'
 import type { Address } from 'viem'
 import { useAccount, usePublicClient } from 'wagmi'
 import { sepolia } from 'wagmi/chains'
 import { abi, DARKLOT, DEPLOY_BLOCK } from '@/chain/darklot.ts'
 import { SiteHeader } from '@/components/SiteHeader'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
 import { Link } from '@/components/Link'
@@ -15,7 +16,7 @@ const LOG_SPAN = 40_000n // blocks per eth_getLogs call; public RPCs cap the ran
 const REFRESH_MS = 30_000
 
 type Row = { player: Address; profit: number; lots: number }
-type Board = { season: number; pool: bigint; rows: Row[] }
+type Board = { season: number; latestSeason: number; pool: bigint; rows: Row[] }
 
 const short = (a: Address) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const signed = (n: number) => (n > 0 ? '+' : '') + n
@@ -57,7 +58,7 @@ function useBoard(season: number | undefined) {
         .filter((r) => r.lots > 0)
         .sort((a, b) => b.profit - a.profit || b.lots - a.lots)
       if (live) {
-        setBoard({ season: s, pool, rows })
+        setBoard({ season: s, latestSeason: current, pool, rows })
         setError(undefined)
       }
     })().catch((e: Error) => live && setError(e.message.split('\n')[0])) // UI boundary: shown, retried on refresh
@@ -73,29 +74,29 @@ function useBoard(season: number | undefined) {
 
 function Table({ rows, me, ranked }: { rows: Row[]; me?: Address; ranked: boolean }) {
   return (
-    <table className="w-full text-left text-sm tabular-nums">
+    <table className="w-full border-collapse text-left text-xs tabular-nums sm:text-sm">
       <thead className="text-muted-foreground">
-        <tr className="border-b">
-          {ranked && <th scope="col" className="w-12 py-2 font-normal">#</th>}
-          <th scope="col" className="py-2 font-normal">{t('Player', '玩家')}</th>
-          <th scope="col" className="py-2 text-right font-normal">{t('Auction profit', '拍卖收益')}</th>
-          <th scope="col" className="py-2 text-right font-normal">{t('Lots played', '已玩局数')}</th>
+        <tr className="border-b bg-secondary/50">
+          {ranked && <th scope="col" className="w-9 py-2 pl-2 font-medium sm:w-14 sm:pl-4"><span aria-hidden>#</span><span className="sr-only">{t('Rank', '排名')}</span></th>}
+          <th scope="col" className="px-2 py-2 font-medium sm:px-4">{t('Player', '玩家')}</th>
+          <th scope="col" className="px-1.5 py-2 text-right font-medium sm:px-4">{t('Profit', '拍卖收益')}</th>
+          <th scope="col" className="py-2 pl-1.5 pr-2 text-right font-medium sm:px-4">{t('Lots played', '已玩局数')}</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((r, i) => {
           const mine = r.player.toLowerCase() === me?.toLowerCase()
           return (
-            <tr key={r.player} className={cn('border-b border-white/5', mine && 'bg-primary/10')}>
-              {ranked && <td className="font-display py-2.5 text-lg">{i + 1}</td>}
-              <td className="py-2.5">
-                <a className="hover:underline" href={`https://sepolia.etherscan.io/address/${r.player}`} target="_blank" rel="noreferrer">
+            <tr key={r.player} className={cn('border-b last:border-b-0', mine && 'bg-primary/10')}>
+              {ranked && <td className={cn('py-3 pl-2 font-display text-base sm:pl-4 sm:text-lg', i === 0 && 'text-primary')}>{i + 1}</td>}
+              <th scope="row" className="px-2 py-3 font-medium sm:px-4">
+                <a className="whitespace-nowrap underline-offset-4 hover:underline focus-visible:underline" title={r.player} href={`https://sepolia.etherscan.io/address/${r.player}`} target="_blank" rel="noreferrer">
                   {short(r.player)}
                 </a>
-                {mine && <span className="ml-2 text-primary">{t('you', '你')}</span>}
-              </td>
-              <td className={cn('py-2.5 text-right', r.profit > 0 ? 'text-[#8FA86B]' : r.profit < 0 ? 'text-[#E0705C]' : '')}>{signed(r.profit)}</td>
-              <td className="py-2.5 text-right">{ranked ? r.lots : `${r.lots} / ${MIN_LOTS}`}</td>
+                {mine && <span className="ml-1 text-primary sm:ml-2">{t('you', '你')}</span>}
+              </th>
+              <td className={cn('px-1.5 py-3 text-right font-semibold sm:px-4', r.profit > 0 ? 'text-[#8FA86B]' : r.profit < 0 ? 'text-[#E0705C]' : '')}>{signed(r.profit)}</td>
+              <td className="py-3 pl-1.5 pr-2 text-right sm:px-4">{ranked ? r.lots : `${r.lots} / ${MIN_LOTS}`}</td>
             </tr>
           )
         })}
@@ -108,67 +109,82 @@ export function Leaderboard() {
   const { address } = useAccount()
   const [season, setSeason] = useState<number>()
   const { board, error } = useBoard(season)
-  const ranked = board?.rows.filter((r) => r.lots >= MIN_LOTS) ?? []
-  const pending = board?.rows.filter((r) => r.lots < MIN_LOTS) ?? []
+  const requestedSeason = season ?? board?.latestSeason
+  const isLoading = !board || board.season !== requestedSeason
+  const currentBoard = isLoading ? undefined : board
+  const ranked = currentBoard?.rows.filter((r) => r.lots >= MIN_LOTS) ?? []
+  const pending = currentBoard?.rows.filter((r) => r.lots < MIN_LOTS) ?? []
+  const myLots = currentBoard?.rows.find((row) => row.player.toLowerCase() === address?.toLowerCase())?.lots ?? 0
 
   return (
     <div className="min-h-svh">
       <SiteHeader current="board" />
-      <main className="mx-auto max-w-3xl px-4 pb-20">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="font-display text-5xl">{t('Leaderboard', '排行榜')}</h1>
-            <p className="mt-2 max-w-xl text-muted-foreground">
-              {t(
-                `Ranked by auction profit: the true value of every lot you won minus what you paid for it, fee included. Play ${MIN_LOTS} lots in a season to be ranked.`,
-                `按拍卖收益排名：每次拍到的货物真实价值，减去你付的成交价和佣金。一个赛季打满 ${MIN_LOTS} 局才能上榜。`,
-              )}
-            </p>
-          </div>
-          {board && (
-            <div className="flex items-center gap-2" role="group" aria-label={t('Season', '赛季')}>
-              <Button variant="ghost" size="sm" disabled={board.season <= 1} onClick={() => setSeason(board.season - 1)} aria-label={t('Previous season', '上一个赛季')}>
-                ‹
-              </Button>
-              <span className="font-display text-xl">{t(`Season ${board.season}`, `第 ${board.season} 赛季`)}</span>
-              <Button variant="ghost" size="sm" disabled={season === undefined} onClick={() => setSeason(board.season + 1)} aria-label={t('Next season', '下一个赛季')}>
-                ›
-              </Button>
-            </div>
-          )}
+      <main className="mx-auto max-w-6xl px-4 pb-12 pt-2 sm:pt-5">
+        <div>
+          <h1 className="font-display text-3xl text-balance sm:text-5xl">{t('Leaderboard', '排行榜')}</h1>
+          <p className="mt-2 max-w-2xl text-pretty text-muted-foreground">
+            {t(
+              `Auction profit is the value of lots won minus the chips paid for them. Play ${MIN_LOTS} lots in a season to qualify.`,
+              `按拍卖收益排名：拍得的货物价值减去实际支付的筹码。赛季内完成 ${MIN_LOTS} 局即可上榜。`,
+            )}
+          </p>
         </div>
 
-        {board && (
-          <p className="mt-8 border-y py-4">
-            <span className="font-display text-4xl tabular-nums text-primary">{(Number(board.pool) / 1e6).toFixed(2)}</span>
-            <span className="ml-2">{t('cUSDT in the season pool', 'cUSDT 赛季奖池')}</span>
-            <span className="mt-1 block text-sm text-muted-foreground">
-              {t(
-                '90% of every ticket sold this season. The organizer pays it out to the leaderboard when the season ends.',
-                '本赛季每张门票收入的 90%。赛季结束后由主办方发给排行榜上的玩家。',
-              )}
-            </span>
-          </p>
+        {board && requestedSeason !== undefined && (
+          <section className="mt-5 overflow-hidden rounded-xl border bg-card sm:mt-6" aria-labelledby="season-h">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5">
+              <h2 id="season-h" className="text-lg font-semibold tabular-nums">{t(`Season ${requestedSeason}`, `第 ${requestedSeason} 赛季`)}</h2>
+              <div className="flex items-center gap-1.5" role="group" aria-label={t('Browse seasons', '切换赛季')}>
+                <Button variant="outline" size="icon-lg" disabled={requestedSeason <= 1} onClick={() => setSeason(requestedSeason - 1)} aria-label={t('Previous season', '上一个赛季')}>
+                  <ChevronLeft aria-hidden />
+                </Button>
+                <Button variant="outline" size="icon-lg" disabled={requestedSeason >= board.latestSeason} onClick={() => setSeason(requestedSeason + 1 >= board.latestSeason ? undefined : requestedSeason + 1)} aria-label={t('Next season', '下一个赛季')}>
+                  <ChevronRight aria-hidden />
+                </Button>
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] sm:divide-x" aria-busy={isLoading || undefined}>
+              <div className="border-b px-4 py-4 sm:border-b-0 sm:px-5 sm:py-5">
+                <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground"><Coins className="size-4 text-primary" aria-hidden /> {t('Prize pool', '赛季奖池')}</p>
+                <p className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="font-display text-3xl tabular-nums text-primary sm:text-4xl">{currentBoard ? (Number(currentBoard.pool) / 1e6).toFixed(2) : '…'}</span>
+                  <span className="text-sm">cUSDT</span>
+                </p>
+                <p className="mt-2 text-sm text-pretty text-muted-foreground">
+                  {t('Funded by 90% of ticket sales and paid out by the organizer at season end.', '门票收入的 90% 进入奖池，赛季结束后由主办方发放。')}
+                </p>
+              </div>
+              <div className="px-4 py-4 sm:px-5 sm:py-5">
+                <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground"><Trophy className="size-4 text-primary" aria-hidden /> {address ? t('Your qualifying lots', '你的上榜进度') : t('Ranked players', '已上榜玩家')}</p>
+                <p className="mt-2 font-display text-3xl tabular-nums sm:text-4xl">
+                  {!currentBoard ? '…' : address ? `${Math.min(myLots, MIN_LOTS)} / ${MIN_LOTS}` : ranked.length}
+                </p>
+              </div>
+            </div>
+          </section>
         )}
 
         {error && <p role="status" className="mt-6 rounded-md border border-[#E0705C]/60 px-3 py-2 text-sm text-[#E0705C]">{error}</p>}
-        {!board && !error && <p className="mt-8 text-muted-foreground">{t('Reading the chain…', '正在读取链上数据……')}</p>}
+        {isLoading && !error && <p role="status" className="mt-5 rounded-xl border bg-card p-4 text-muted-foreground">{t('Reading the chain…', '正在读取链上数据……')}</p>}
 
-        {board && (
-          <section className="mt-8" aria-label={t('Ranked players', '已上榜玩家')}>
+        {currentBoard && (
+          <section className="mt-5 overflow-hidden rounded-xl border bg-card sm:mt-6" aria-labelledby="ranked-h">
+            <h2 id="ranked-h" className="border-b px-4 py-3 text-lg font-semibold sm:px-5">{t('Rankings', '玩家排名')}</h2>
             {ranked.length ? (
               <Table rows={ranked} me={address} ranked />
             ) : (
-              <p className="text-muted-foreground">
-                {t(`Nobody has played ${MIN_LOTS} lots this season yet.`, `本赛季还没有人打满 ${MIN_LOTS} 局。`)}{' '}
-                <Link className="text-primary underline underline-offset-4" href="/play">{t('Take a seat', '去入座')}</Link>
-              </p>
+              <div className="grid justify-items-center gap-2 px-4 py-7 text-center sm:py-9">
+                <Trophy className="size-7 text-primary" aria-hidden />
+                <p className="text-base font-semibold">{t('No ranked players yet', '暂时无人上榜')}</p>
+                <p className="text-sm text-pretty text-muted-foreground">{t(`Nobody has finished ${MIN_LOTS} lots this season yet.`, `本赛季还没有玩家完成 ${MIN_LOTS} 局。`)}</p>
+                <Link className={buttonVariants({ variant: 'secondary', className: 'mt-1 h-9' })} href="/play">{t('Go to the auction', '前往拍卖大厅')} <ArrowRight aria-hidden /></Link>
+              </div>
             )}
           </section>
         )}
         {pending.length > 0 && (
-          <section className="mt-12" aria-labelledby="pending-h">
-            <h2 id="pending-h" className="mb-2 font-medium">{t('Not ranked yet', '尚未上榜')}</h2>
+          <section className="mt-5 overflow-hidden rounded-xl border bg-card" aria-labelledby="pending-h">
+            <h2 id="pending-h" className="border-b px-4 py-3 text-lg font-semibold sm:px-5">{t('Working toward eligibility', '尚未打满上榜局数')}</h2>
             <Table rows={pending} me={address} ranked={false} />
           </section>
         )}

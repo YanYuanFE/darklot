@@ -1,6 +1,6 @@
 import { Eye, Lock } from 'lucide-react'
 import { SLOTS, TIER_NAMES, itemKind, type Item, type Tier } from '@/game/engine.ts'
-import { describe, describeTier, type Game } from '@/game/useGame.ts'
+import { describe, describeTier, type Game } from '@/game/table.ts'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
 

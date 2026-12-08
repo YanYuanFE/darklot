@@ -20,10 +20,9 @@ export const SLOTS = 8
 export const ROUNDS = 3
 export const STAKE = 400
 export const TICKET = 10
-export const FEE_PCT = 5
-/** Highest legal bid: the stake must also cover the 5% fee. */
-export const BID_CAP = Math.floor((STAKE * 100) / (100 + FEE_PCT))
+export const BID_CAP = STAKE
 export const RESERVE_PCT = 80
+export type AuctionRules = { bidCap: number; feePct: number }
 
 export const TIER_NAMES: readonly string[] = t(['Scrap', 'Common', 'Rare', 'Relic'], ['废料', '寻常', '稀有', '古珍'])
 export type Tier = 0 | 1 | 2 | 3
@@ -203,8 +202,8 @@ export function estimate(intel: Intel, rng: Rng, samples = 80): { mean: number; 
 // ---------------------------------------------------------------------------
 
 /** A bid can never go down, and never above the cap. */
-export const clampBid = (bid: number, prev: number) => Math.min(BID_CAP, Math.max(prev, Math.floor(bid)))
-export const bidCost = (bid: number) => (bid * (100 + FEE_PCT)) / 100
+export const clampBid = (bid: number, prev: number, cap = BID_CAP) => Math.min(cap, Math.max(prev, Math.floor(bid)))
+export const bidCost = (bid: number, feePct: number) => Math.floor((bid * (100 + feePct)) / 100)
 
 /** Early close: round 1 needs 2x the second bid, round 2 needs 1.6x; both must also meet the hidden reserve. */
 export function resolveRound(bids: number[], round: number, reserve: number) {
@@ -233,10 +232,10 @@ export function bidFeedback(bids: number[], leader: number, roles: Role[], round
   })
 }
 
-/** House settlement in chips: winner pays P plus fee and receives V; everyone pays the ticket. */
+/** Simulation settlement: winner pays the price and receives the lot value; everyone pays the ticket. */
 export function settle(value: number, price: number, winner: number, sold: boolean) {
   const net = Array.from({ length: SEATS }, () => -TICKET)
-  if (sold) net[winner] += value - bidCost(price)
+  if (sold) net[winner] += value - price
   return { net, house: -net.reduce((s, x) => s + x, 0) }
 }
 
@@ -250,7 +249,7 @@ export const PERSONAS = {
   nit: { shade: 0.25, jump: 0, scouts: true, roleAware: true },
   balanced: { shade: 0.12, jump: 0.05, scouts: true, roleAware: true },
   maniac: { shade: 0, jump: 0.3, scouts: true, roleAware: true },
-  sharp: { shade: 0.35, jump: 0, scouts: true, roleAware: true }, // shades hard for the fee and fakes
+  sharp: { shade: 0.35, jump: 0, scouts: true, roleAware: true }, // shades hard for uncertainty and fakes
   formula: { shade: 0.12, jump: 0, scouts: false, roleAware: false }, // ignores all private intel
   passive: { shade: 1, jump: 0, scouts: false, roleAware: false }, // never bids
 } satisfies Record<string, Persona>
@@ -258,8 +257,8 @@ export const PERSONAS = {
 const ROUND_FRACTION = [0.55, 0.8, 1]
 
 /** Bid a growing share of the shaded, fee-adjusted estimate; never chase below the reserve on purpose. */
-export function botBid(round: number, mean: number, p: Persona, rng: Rng): number {
-  const target = (mean * (1 - p.shade) * 100) / (100 + FEE_PCT)
+export function botBid(round: number, mean: number, p: Persona, rng: Rng, feePct = 0): number {
+  const target = (mean * (1 - p.shade) * 100) / (100 + feePct)
   const frac = round === 1 && rng() < p.jump ? 1 : ROUND_FRACTION[round - 1]
   return target * frac * (0.95 + rng() * 0.1)
 }

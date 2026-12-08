@@ -1,7 +1,7 @@
 import { Eye, Lock } from 'lucide-react'
 import { SCOUT_TOOLS } from '@/game/content.ts'
 import { SLOTS } from '@/game/engine.ts'
-import type { Game, Note } from '@/game/useGame.ts'
+import type { Game, Note } from '@/game/table.ts'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
 
@@ -9,7 +9,7 @@ function IntelLine({ note, showRound = false }: { note: Note; showRound?: boolea
   const publicNote = note.source === 'public'
   const Icon = publicNote ? Eye : Lock
   return (
-    <li className="flex items-baseline gap-2 border-t py-1.5 text-sm leading-snug">
+    <li className="flex items-baseline gap-2 border-t py-1 text-xs leading-snug sm:py-1.5 sm:text-sm">
       <span className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs', publicNote ? 'text-muted-foreground' : 'text-primary')}>
         <Icon className="size-3 shrink-0" aria-hidden />
         {publicNote ? t('Public', '公开') : t('Only you', '仅你可见')}
@@ -29,8 +29,8 @@ export function TableIntel({ game, notes }: { game: Game; notes: readonly Note[]
 
   return (
     <section aria-labelledby="table-intel" className="rounded-lg border bg-card px-3 sm:px-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
-        <h2 id="table-intel" className="font-semibold">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1 sm:py-1.5">
+        <h2 id="table-intel" className="text-sm font-semibold sm:text-base">
           {tool ? SCOUT_TOOLS[tool].name : t('Round intel', '本轮情报')}
         </h2>
         {known.length > 0 && (
@@ -39,7 +39,7 @@ export function TableIntel({ game, notes }: { game: Game; notes: readonly Note[]
           </span>
         )}
       </div>
-      <div aria-live="polite" aria-atomic="true">
+      <div aria-live="polite" aria-atomic="true" className="max-h-28 overflow-y-auto">
         {notes.length > 0 ? (
           <ul>{notes.map((note) => <IntelLine key={`${note.source}:${note.text}`} note={note} />)}</ul>
         ) : (

@@ -63,7 +63,7 @@ describe("LotProbe", function () {
       for (const it of lot) expect(itemOk(it), JSON.stringify(it)).to.eq(true);
       const total = lot.reduce((s, it) => s + it.value, 0);
       expect(await u16(await probe.total())).to.eq(total);
-      expect(await u16(await probe.reserve())).to.eq(Math.min(Math.floor((total * 80) / 100), 380));
+      expect(await u16(await probe.reserve())).to.eq(Math.min(Math.floor((total * 80) / 100), 400));
       expect(await u8(await probe.scrapCount())).to.eq(lot.filter((it) => it.tier === 0).length);
       expect(await u8(await probe.rarePlusCount())).to.eq(lot.filter((it) => it.tier >= 2).length);
       expect(await u8(await probe.maxTier())).to.eq(Math.max(...lot.map((it) => it.tier)));

@@ -18,9 +18,9 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     uint64 public constant STAKE = 400;
     uint64 public constant TICKET_PRICE = 1_000_000; // 1 cUSDT (6 decimals)
     uint64 public constant PLATFORM_PCT = 10; // of ticket sales; the rest goes to the season pool
-    uint64 public constant FEE_PCT = 5;
-    uint16 public constant BID_CAP = 380; // floor(STAKE * 100 / (100 + FEE_PCT))
-    uint64 public constant GRANT = 1000;
+    uint64 public constant FEE_PCT = 0; // Published for clients that also support earlier deployments.
+    uint16 public constant BID_CAP = uint16(STAKE);
+    uint64 public constant GRANT = 10_000;
     uint64 public constant RELIEF = 200;
     uint64 public constant RELIEF_COOLDOWN = 1 days;
     uint64 public constant BID_WINDOW = 120;
@@ -131,7 +131,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     mapping(address => uint64) public balanceOf;
     mapping(address => bool) public registered;
     mapping(address => uint64) public lastRelief;
-    mapping(address => int256) public auctionProfit; // sum of V - 1.05P over lots won
+    mapping(address => int256) public auctionProfit; // sum of value minus price over lots won
     mapping(address => uint32) public lotsWon;
     int256 public house;
 
@@ -718,7 +718,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     }
 
     /// @dev Every seat gets one, the leader included: the leader is only known in ciphertext here.
-    /// Informant: buckets <50 / 50-75 / 75-90 / >=90% of the top bid; others: >=75% or not. Bids <= 380, so x10 fits.
+    /// Informant: buckets <50 / 50-75 / 75-90 / >=90% of the top bid; others: >=75% or not. Bids <= 400, so x10 fits.
     function _feedback(Seat[4] storage seats, uint8 round, euint16 top) private {
         euint16 top3 = FHE.mul(top, 3);
         euint16 top9 = _hasRole(seats, INFORMANT) ? FHE.mul(top, 9) : top;
@@ -861,10 +861,9 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         address winner = address(0);
         if (sold) {
             winner = seats[leader].player;
-            uint64 cost = (uint64(price) * (100 + FEE_PCT)) / 100; // <= 399 < STAKE
-            balanceOf[winner] -= cost;
-            int256 net = int256(uint256(value)) - int256(uint256(cost));
-            house += int256(uint256(cost));
+            balanceOf[winner] -= price;
+            int256 net = int256(uint256(value)) - int256(uint256(price));
+            house += int256(uint256(price));
             auctionProfit[winner] += net;
             seasonProfit[season][winner] += net;
             lotsWon[winner]++;

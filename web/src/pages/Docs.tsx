@@ -1,19 +1,25 @@
-import { useEffect, type ReactNode } from "react";
+import { ArrowRight, ChevronDown } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useReadContracts } from "wagmi";
+import { auctionRuleCalls } from "@/chain/auctionRules.ts";
 import { DARKLOT } from "@/chain/darklot.ts";
 import { TIER_COLOR } from "@/components/Scene";
 import { SiteHeader } from "@/components/SiteHeader";
+import { buttonVariants } from "@/components/ui/button";
 import {
-  BID_CAP,
-  FEE_PCT,
   ROLES,
+  ROUNDS,
   SCOUT_KINDS,
+  SEATS,
+  SLOTS,
   STAKE,
-  TICKET,
   TIER_NAMES,
 } from "@/game/engine.ts";
 import { ROLE_CARDS, SCOUT_TOOLS, TIER_ODDS, TIER_RANGE } from "@/game/content.ts";
-import { t } from "@/i18n.ts";
+import { lang, t } from "@/i18n.ts";
 import { Link } from "@/components/Link";
+import { cn } from "@/lib/utils";
+import { navigate } from "@/routing";
 
 const SECTIONS = [
   ["basics", t("The basics", "基础")],
@@ -29,6 +35,18 @@ const SECTIONS = [
   ["privacy", t("What is encrypted", "什么是加密的")],
 ] as const;
 
+const LOT_RULES = [
+  [t("Bidders", "竞拍席位"), SEATS],
+  [t("Crates per lot", "每仓货箱"), SLOTS],
+  [t("Rounds max", "最多轮数"), ROUNDS],
+  [t("Seat stake", "入座押金"), STAKE],
+] as const;
+
+function focusSection(id: string) {
+  document.getElementById(id)?.scrollIntoView();
+  document.getElementById(`${id}-h`)?.focus({ preventScroll: true });
+}
+
 function Section({
   id,
   title,
@@ -42,12 +60,12 @@ function Section({
     <section
       id={id}
       aria-labelledby={`${id}-h`}
-      className="scroll-mt-6 border-t py-10 first:border-t-0 first:pt-0"
+      className="scroll-mt-20 border-t py-8 lg:scroll-mt-6 lg:py-10"
     >
-      <h2 id={`${id}-h`} className="font-display text-3xl">
+      <h2 id={`${id}-h`} tabIndex={-1} className="w-fit max-w-full rounded-sm font-display text-2xl text-balance focus-visible:outline-offset-4 sm:text-3xl">
         {title}
       </h2>
-      <div className="mt-4 space-y-4 leading-relaxed text-foreground/90 [&_strong]:font-semibold [&_strong]:text-foreground">
+      <div className="mt-4 space-y-4 text-pretty leading-relaxed text-foreground/90 [&_strong]:font-semibold [&_strong]:text-foreground">
         {children}
       </div>
     </section>
@@ -55,27 +73,99 @@ function Section({
 }
 
 export function Docs({ section }: { section?: string }) {
+  const requestedSection = SECTIONS.find(([id]) => id === section)?.[0];
+  const [activeSection, setActiveSection] = useState<string>(requestedSection ?? SECTIONS[0][0]);
+  const { data: auctionRules } = useReadContracts({
+    contracts: auctionRuleCalls,
+    allowFailure: false,
+    query: { staleTime: Infinity },
+  });
+  const bidCap = auctionRules?.[0];
+  const feePct = auctionRules?.[1];
+  const grant = auctionRules?.[2].toLocaleString(lang);
+
   useEffect(() => {
-    if (section) document.getElementById(section)?.scrollIntoView();
-    else window.scrollTo(0, 0);
-  }, [section]);
+    if (!requestedSection) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    focusSection(requestedSection);
+  }, [requestedSection]);
+
+  useEffect(() => {
+    const sections = SECTIONS.flatMap(([id]) => {
+      const element = document.getElementById(id);
+      return element ? [element] : [];
+    });
+    let frame = 0;
+    const updateActiveSection = () => {
+      frame = 0;
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const current = atEnd ? sections.at(-1) : sections.findLast((element) => element.getBoundingClientRect().top <= 88);
+      setActiveSection(current?.id ?? SECTIONS[0][0]);
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(updateActiveSection);
+    };
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, []);
 
   return (
     <div className="min-h-svh">
       <SiteHeader current="docs" />
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 pb-20 lg:grid-cols-[13rem_1fr]">
-        <nav aria-label="Rules" className="lg:sticky lg:top-6 lg:self-start">
-          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm lg:flex-col lg:gap-2">
+      <main className="mx-auto grid max-w-6xl gap-6 px-4 pb-16 sm:pb-20 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-x-10 lg:gap-y-8">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b py-5 sm:py-7 lg:col-span-2">
+          <h1 className="font-display text-4xl text-balance sm:text-5xl">{t("Game rules", "游戏规则")}</h1>
+          <Link href="/play" className={buttonVariants({ variant: "secondary" })}>
+            {t("Go to the auction", "去拍卖大厅")} <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </header>
+        <nav aria-label={t("Rule sections", "规则目录")} className="sticky top-0 z-10 -mx-4 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 self-start border-y bg-background px-4 py-2 lg:hidden">
+          <label htmlFor="docs-section" className="text-sm font-medium">{t("Jump to", "跳到章节")}</label>
+          <div className="relative min-w-0">
+            <select
+              id="docs-section"
+              className="h-11 w-full cursor-pointer appearance-none truncate rounded-md border bg-card px-3 pr-9 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              value={activeSection}
+              onChange={(event) => {
+                const id = event.currentTarget.value;
+                if (id === requestedSection) focusSection(id);
+                else navigate(`/docs/${id}`);
+              }}
+            >
+              {SECTIONS.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+            </select>
+            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          </div>
+        </nav>
+
+        <nav aria-labelledby="docs-toc" className="hidden self-start lg:sticky lg:top-6 lg:block lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto">
+          <h2 id="docs-toc" className="mb-3 px-3 text-sm font-semibold text-balance text-muted-foreground">{t("On this page", "本页目录")}</h2>
+          <ul className="space-y-1 text-sm">
             {SECTIONS.map(([id, title]) => (
               <li key={id}>
                 <Link
                   href={`/docs/${id}`}
-                  aria-current={section === id ? "location" : undefined}
-                  className={
-                    section === id
-                      ? "text-primary"
-                      : "text-muted-foreground hover:text-foreground"
-                  }
+                  aria-current={activeSection === id ? "location" : undefined}
+                  onClick={(event) => {
+                    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && id === requestedSection) {
+                      event.preventDefault();
+                      focusSection(id);
+                    }
+                  }}
+                  className={cn(
+                    "flex min-h-9 items-center rounded-r-md border-l-2 px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring",
+                    activeSection === id
+                      ? "border-primary bg-primary/10 font-semibold text-primary"
+                      : "border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  )}
                 >
                   {title}
                 </Link>
@@ -84,7 +174,15 @@ export function Docs({ section }: { section?: string }) {
           </ul>
         </nav>
 
-        <article className="max-w-[68ch]">
+        <article className="min-w-0 max-w-[68ch]">
+          <dl className="mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4">
+            {LOT_RULES.map(([label, value]) => (
+              <div key={label} className="flex flex-col-reverse gap-1 bg-card px-4 py-3 sm:py-4">
+                <dt className="text-sm text-muted-foreground">{label}</dt>
+                <dd className="font-display text-2xl leading-none tabular-nums text-primary sm:text-3xl">{value}</dd>
+              </div>
+            ))}
+          </dl>
           <Section id="basics" title={t("The basics", "基础")}>
             {t(
               <>
@@ -118,8 +216,8 @@ export function Docs({ section }: { section?: string }) {
             {t(
               <>
                 <p>
-                  Bids are made in chips. Your first seat grants you{" "}
-                  <strong>1,000 chips</strong>, and each seat locks{" "}
+                  Bids are made in chips. {grant && <>Your first seat grants you <strong>{grant} chips</strong>. </>}
+                  Each seat locks{" "}
                   <strong>{STAKE} chips</strong> as your stake, which comes back
                   at the end of the lot. If you drop below {STAKE} chips, you can
                   claim <strong>200 relief chips</strong> once every 24 hours.
@@ -131,14 +229,13 @@ export function Docs({ section }: { section?: string }) {
                   fund the season pool: 90% goes to the leaderboard at the end of
                   the season, 10% to the platform. Leave a table before it fills
                   and your ticket comes back. On the testnet, the table page has
-                  a button for free test cUSDT. Practice tables charge{" "}
-                  {TICKET} practice chips instead.
+                  a button for free test cUSDT.
                 </p>
               </>,
               <>
                 <p>
-                  出价用筹码。第一次入座送你 <strong>1,000 筹码</strong>
-                  ，每次入座锁定 <strong>{STAKE} 筹码</strong>
+                  出价用筹码。{grant && <>第一次入座送你 <strong>{grant} 筹码</strong>。</>}
+                  每次入座锁定 <strong>{STAKE} 筹码</strong>
                   押金，一局结束后退回。余额低于 {STAKE} 时，每 24
                   小时可以领一次 <strong>200 救济筹码</strong>
                   。筹码不能买卖，也不能转给别人。
@@ -147,104 +244,55 @@ export function Docs({ section }: { section?: string }) {
                   每次入座还要用一张<strong>门票</strong>，售价{" "}
                   <strong>1 cUSDT</strong>（Zama 的机密 USDT）。门票收入进赛季奖池：90%
                   在赛季末分给排行榜，10% 归平台。坐满前离座，门票退回。测试网上，牌桌页面有领取免费测试
-                  cUSDT 的按钮。练习桌改收 {TICKET} 练习筹码。
+                  cUSDT 的按钮。
                 </p>
               </>,
             )}
           </Section>
 
           <Section id="lot" title={t("The lot", "货物")}>
+            <p>
+              {t(
+                "Each crate holds one item. Its tier is what it looks like from the outside. Rare and Relic crates are forged one time in four: a forgery looks exactly like the real thing but is worth far less.",
+                "每个箱子装一件货。品级是它从外面看起来的样子。稀有和古珍箱有四分之一是仿造的：仿品看着和真品一模一样，价值却低得多。",
+              )}
+            </p>
+            <div className="rounded-lg border bg-card">
+              <table className="w-full text-left text-sm tabular-nums [&_td]:px-2.5 [&_td]:py-3 [&_th]:px-2.5 [&_th]:py-3 sm:[&_td]:px-4 sm:[&_th]:px-4">
+                <thead className="border-b text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="font-medium">{t("Tier", "品级")}</th>
+                    <th scope="col" className="font-medium">{t("How often", "出现频率")}</th>
+                    <th scope="col" className="text-right font-medium">{t("Worth", "价值")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {TIER_NAMES.map((name, tier) => (
+                    <tr key={name}>
+                      <th scope="row" className="font-semibold">
+                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                          <span className="size-2 rounded-full" style={{ background: TIER_COLOR[tier] }} aria-hidden />
+                          {name}
+                        </span>
+                      </th>
+                      <td className="text-muted-foreground">{TIER_ODDS[tier]}</td>
+                      <td className="text-right">{TIER_RANGE[tier]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {t(
-              <>
-                <p>
-                  Each crate holds one item. Its tier is what it looks like from
-                  the outside. Rare and Relic crates are forged one time in
-                  four: a forgery looks exactly like the real thing but is worth
-                  far less.
-                </p>
-                <table className="w-full text-sm tabular-nums">
-                  <thead className="text-muted-foreground">
-                    <tr className="border-b">
-                      <th scope="col" className="py-2 text-left font-normal">
-                        Tier
-                      </th>
-                      <th scope="col" className="py-2 text-left font-normal">
-                        How often
-                      </th>
-                      <th scope="col" className="py-2 text-right font-normal">
-                        Worth
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {TIER_NAMES.map((name, t) => (
-                      <tr key={name} className="border-b border-white/5">
-                        <td className="py-2">
-                          <span
-                            className="mr-2 inline-block size-2.5"
-                            style={{ background: TIER_COLOR[t] }}
-                            aria-hidden
-                          />
-                          {name}
-                        </td>
-                        <td className="py-2 text-muted-foreground">
-                          {TIER_ODDS[t]}
-                        </td>
-                        <td className="py-2 text-right">{TIER_RANGE[t]}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p>
-                  The lot’s value is the sum of all eight crates. The house also
-                  sets a <strong>hidden reserve</strong>: 80% of the true value,
-                  capped at {BID_CAP}. A bid below the reserve never wins, and
-                  nobody learns the reserve until the crates are open.
-                </p>
-              </>,
-              <>
-                <p>
-                  每个箱子装一件货。品级是它从外面看起来的样子。稀有和古珍箱有四分之一是仿造的：仿品看着和真品一模一样，价值却低得多。
-                </p>
-                <table className="w-full text-sm tabular-nums">
-                  <thead className="text-muted-foreground">
-                    <tr className="border-b">
-                      <th scope="col" className="py-2 text-left font-normal">
-                        品级
-                      </th>
-                      <th scope="col" className="py-2 text-left font-normal">
-                        出现频率
-                      </th>
-                      <th scope="col" className="py-2 text-right font-normal">
-                        价值
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {TIER_NAMES.map((name, t) => (
-                      <tr key={name} className="border-b border-white/5">
-                        <td className="py-2">
-                          <span
-                            className="mr-2 inline-block size-2.5"
-                            style={{ background: TIER_COLOR[t] }}
-                            aria-hidden
-                          />
-                          {name}
-                        </td>
-                        <td className="py-2 text-muted-foreground">
-                          {TIER_ODDS[t]}
-                        </td>
-                        <td className="py-2 text-right">{TIER_RANGE[t]}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p>
-                  这批货的价值是八个箱子之和。庄家还会设一个
-                  <strong>暗底价</strong>：真实总值的 80%，上限 {BID_CAP}
-                  。低于底价的出价永远赢不了，开箱之前谁也不知道底价是多少。
-                </p>
-              </>,
+              <p>
+                The lot’s value is the sum of all eight crates. The house also
+                sets a <strong>hidden reserve</strong>: 80% of the true value,
+                capped at the highest allowed bid. A bid below the reserve never wins, and
+                nobody learns the reserve until the crates are open.
+              </p>,
+              <p>
+                这批货的价值是八个箱子之和。庄家还会设一个
+                <strong>暗底价</strong>：真实总值的 80%，最高不超过出价上限。低于底价的出价永远赢不了，开箱之前谁也不知道底价是多少。
+              </p>,
             )}
           </Section>
 
@@ -252,15 +300,15 @@ export function Docs({ section }: { section?: string }) {
             {t(
               <>
                 <p>
-                  Each round lasts <strong>two minutes</strong>. Everyone seals
-                  one bid between 0 and {BID_CAP} chips. You can never lower
+                  Each round lasts <strong>two minutes</strong>. Everyone seals one bid.
+                  {bidCap !== undefined && ` The allowed range is 0 to ${bidCap} chips.`} You can never lower
                   your bid from one round to the next. If you miss a round, your
                   last bid stands.
                 </p>
                 <p>
                   When a round closes, the contract compares the sealed bids:
                 </p>
-                <ul className="list-disc space-y-1 pl-5">
+                <ol className="divide-y rounded-lg border bg-card tabular-nums [&>li]:px-4 [&>li]:py-3">
                   <li>
                     <strong>Round 1</strong> ends the auction if the top bid is
                     at least double the second bid and clears the reserve.
@@ -273,7 +321,7 @@ export function Docs({ section }: { section?: string }) {
                     <strong>Round 3</strong> sells to the top bid if it clears
                     the reserve. If not, there is no sale.
                   </li>
-                </ul>
+                </ol>
                 <p>
                   On a tie, the bid that was in first wins. A bid carried over
                   from an earlier round counts as earlier than a new one.
@@ -281,11 +329,11 @@ export function Docs({ section }: { section?: string }) {
               </>,
               <>
                 <p>
-                  每轮<strong>两分钟</strong>。每人密封一个 0 到 {BID_CAP}{" "}
-                  筹码之间的出价。出价只能涨不能降。错过一轮，上一轮的出价继续有效。
+                  每轮<strong>两分钟</strong>。每人提交一份密封出价。
+                  {bidCap !== undefined && `出价范围为 0 到 ${bidCap} 筹码。`}出价只能涨不能降。错过一轮，上一轮的出价继续有效。
                 </p>
                 <p>每轮结束时，合约比较密封出价：</p>
-                <ul className="list-disc space-y-1 pl-5">
+                <ol className="divide-y rounded-lg border bg-card tabular-nums [&>li]:px-4 [&>li]:py-3">
                   <li>
                     <strong>第 1 轮</strong>：最高出价至少是第二名的 2
                     倍且过了底价，拍卖结束。
@@ -297,7 +345,7 @@ export function Docs({ section }: { section?: string }) {
                   <li>
                     <strong>第 3 轮</strong>：最高出价过了底价就成交，否则流拍。
                   </li>
-                </ul>
+                </ol>
                 <p>
                   出价相同时，先领先的人赢。上一轮延续下来的出价算作比新出价更早。
                 </p>
@@ -306,31 +354,21 @@ export function Docs({ section }: { section?: string }) {
           </Section>
 
           <Section id="settle" title={t("Winning and paying", "成交与结算")}>
+            <p>
+              {feePct === undefined
+                ? t("The winner’s payment comes out of their chip balance.", "结算时从赢家的筹码余额扣款。")
+                : feePct > 0n
+                  ? t(`The winner pays their bid plus a ${feePct}% fee, rounded down.`, `赢家支付成交价和 ${feePct}% 佣金，佣金向下取整。`)
+                  : t("The winner pays the winning bid in chips.", "赢家按成交价支付筹码。")}
+            </p>
             {t(
-              <>
-                <p>
-                  The winner pays their bid plus a {FEE_PCT}% fee (rounded down)
-                  and receives the true value of the lot in chips. Everyone else
-                  gets their stake back and has spent only the ticket. The same
-                  goes for everyone when nobody wins.
-                </p>
-                <p>
-                  The house is the other side of every trade. A bargain is paid
-                  out by the house; an overpayment goes to it. That is why the
-                  cap is {BID_CAP}: your {STAKE}-chip stake always covers the
-                  price and the fee.
-                </p>
-              </>,
-              <>
-                <p>
-                  赢家付自己的出价加 {FEE_PCT}%
-                  佣金（向下取整），拿到这批货的真实价值对应的筹码。其他人押金退回，只花掉了门票。流拍时所有人都是如此。
-                </p>
-                <p>
-                  每笔交易的对手方都是庄家。捡漏由庄家赔付，买贵了多付的归庄家。所以上限定为{" "}
-                  {BID_CAP}：你的 {STAKE} 筹码押金总能付清成交价和佣金。
-                </p>
-              </>,
+              <p>
+                The winner can claim the collectibles in My Warehouse, then keep, sell, or redeem them.
+                All stakes are released at settlement. Players who win nothing spend only their ticket.
+              </p>,
+              <p>
+                赢家可在「我的仓库」领取藏品，用于收藏、出售或兑换。结算时解锁所有人的押金，未得标的玩家只消耗门票。
+              </p>,
             )}
           </Section>
 
@@ -359,82 +397,36 @@ export function Docs({ section }: { section?: string }) {
           </Section>
 
           <Section id="roles" title={t("Roles", "角色")}>
-            {t(
-              <>
-                <p>
-                  You pick one of seven roles when you sit down. Your role is
-                  public, so the others know what you are likely to know. What
-                  it tells you stays private. Two players may pick the same
-                  role.
-                </p>
-                <ul className="space-y-5">
-                  {ROLES.map((r) => {
-                    const c = ROLE_CARDS[r];
-                    return (
-                      <li key={r} className="flex gap-4">
-                        <img
-                          src={c.art}
-                          alt=""
-                          className="size-16 shrink-0 rounded-full bg-secondary object-cover object-top"
-                          loading="lazy"
-                        />
-                        <div>
-                          <h3 className="font-medium">
-                            {c.name}{" "}
-                            <span className="text-sm font-normal text-muted-foreground">
-                              {c.when}
-                            </span>
-                          </h3>
-                          <p>{c.passive}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {c.bio}
-                          </p>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <p className="text-sm text-muted-foreground">
-                  Roles that see how crates look cannot tell a forgery from the
-                  real thing. No role can see through a whole lot on its own.
-                </p>
-              </>,
-              <>
-                <p>
-                  入座时从七个角色里选一个。角色是公开的，别人知道你大概知道什么；它告诉你的内容只有你自己看得到。两个玩家可以选同一个角色。
-                </p>
-                <ul className="space-y-5">
-                  {ROLES.map((r) => {
-                    const c = ROLE_CARDS[r];
-                    return (
-                      <li key={r} className="flex gap-4">
-                        <img
-                          src={c.art}
-                          alt=""
-                          className="size-16 shrink-0 rounded-full bg-secondary object-cover object-top"
-                          loading="lazy"
-                        />
-                        <div>
-                          <h3 className="font-medium">
-                            {c.name}{" "}
-                            <span className="text-sm font-normal text-muted-foreground">
-                              {c.when}
-                            </span>
-                          </h3>
-                          <p>{c.passive}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {c.bio}
-                          </p>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <p className="text-sm text-muted-foreground">
-                  能看外观的角色分不出仿品和真品。没有哪个角色能单靠自己看透整批货。
-                </p>
-              </>,
-            )}
+            <p>
+              {t(
+                "You pick one of seven roles when you sit down. Your role is public, so the others know what you are likely to know. What it tells you stays private. Two players may pick the same role.",
+                "入座时从七个角色里选一个。角色是公开的，别人知道你大概知道什么；它告诉你的内容只有你自己看得到。两个玩家可以选同一个角色。",
+              )}
+            </p>
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {ROLES.map((role) => {
+                const card = ROLE_CARDS[role];
+                return (
+                  <li key={role} className="min-w-0 rounded-lg border bg-card p-4">
+                    <div className="flex items-center gap-3">
+                      <img src={card.art} alt="" className="size-12 shrink-0 rounded-full bg-secondary object-cover object-top" loading="lazy" />
+                      <div>
+                        <h3 className="font-semibold text-balance">{card.name}</h3>
+                        <p className="text-xs text-muted-foreground">{card.when}</p>
+                      </div>
+                    </div>
+                    <p className="mt-3 font-medium">{card.passive}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{card.bio}</p>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Roles that see how crates look cannot tell a forgery from the real thing. No role can see through a whole lot on its own.",
+                "能看外观的角色分不出仿品和真品。没有哪个角色能单靠自己看透整批货。",
+              )}
+            </p>
           </Section>
 
           <Section id="scouting" title={t("Intel tools", "情报道具")}>
@@ -444,18 +436,18 @@ export function Docs({ section }: { section?: string }) {
                 "每人每轮可用一件道具，每种每局一次。结果只有使用者能看到。",
               )}
             </p>
-            <ul className="list-disc space-y-1 pl-5">
+            <ul className="divide-y rounded-lg border bg-card text-sm">
               {SCOUT_KINDS.map((kind) => (
-                <li key={kind}>
-                  <strong>{SCOUT_TOOLS[kind].name}</strong>{" "}
-                  {SCOUT_TOOLS[kind].hint}
+                <li key={kind} className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-3">
+                  <strong>{SCOUT_TOOLS[kind].name}</strong>
+                  <span className="text-muted-foreground">{SCOUT_TOOLS[kind].hint}</span>
                 </li>
               ))}
             </ul>
             <p>
               {t(
-                "In practice, the tool works immediately. On chain, your first tool goes with your seat request. Later tools go with the previous round’s bid, ready before the next round opens.",
-                "练习桌使用道具后立即揭晓。链上桌第 1 轮的道具随入座选择，后两轮的道具随上一轮出价预约，下轮开始前揭晓。",
+                "Choose your first tool when you take a seat. Queue later tools with your bid to get the result before the next round opens.",
+                "第 1 轮的道具随入座选择，后两轮的道具随上一轮出价预约，下轮开始前揭晓。",
               )}
             </p>
           </Section>
@@ -485,12 +477,8 @@ export function Docs({ section }: { section?: string }) {
               <>
                 <ul className="list-disc space-y-1 pl-5">
                   <li>
-                    <strong>Practice</strong> runs in your browser against three
-                    house bots. No wallet needed and nothing is recorded.
-                  </li>
-                  <li>
                     <strong>Versus bots</strong> is a real table on Sepolia.
-                    Bots take the empty seats a few seconds after you sit.
+                    Bots fill the empty seats after you join.
                   </li>
                   <li>
                     <strong>Players only</strong> is a real table that waits for
@@ -506,12 +494,8 @@ export function Docs({ section }: { section?: string }) {
               <>
                 <ul className="list-disc space-y-1 pl-5">
                   <li>
-                    <strong>练习</strong>
-                    ：在浏览器里和三个庄家机器人对局。不用钱包，什么都不记录。
-                  </li>
-                  <li>
                     <strong>人机对战</strong>：Sepolia
-                    上的真实牌桌。你入座几秒后，机器人坐满空位。
+                    上的牌桌。玩家入座后，机器人补齐空位。
                   </li>
                   <li>
                     <strong>真人对战</strong>：Sepolia
@@ -579,7 +563,7 @@ export function Docs({ section }: { section?: string }) {
             )}
           </Section>
         </article>
-      </div>
+      </main>
     </div>
   );
 }

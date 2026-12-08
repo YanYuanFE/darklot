@@ -7,7 +7,7 @@ Four bidders compete for a lot whose contents are generated onchain and stay enc
 ## Layout
 
 - `contracts/` — Hardhat workspace (Zama FHEVM template)
-- `web/` — frontend (Vite + React): home `/`, rules `/docs`, table `/play`, warehouse `/warehouse`, and ranking `/leaderboard`. The table supports offline practice and two Sepolia modes.
+- `web/` — frontend (Vite + React): home `/`, rules `/docs`, table `/play`, warehouse `/warehouse`, and ranking `/leaderboard`. Both the bot and player-only tables run on Sepolia.
 
 ## Develop
 

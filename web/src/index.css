@@ -155,5 +155,3 @@
   .crate-intel-flash { display: none; }
   .tarp { transition: none; }
 }
-/* Police line-up wall behind the role portraits. */
-.lineup { background-image: repeating-linear-gradient(to bottom, transparent 0 39px, rgb(232 228 216 / 0.05) 39px 40px); }

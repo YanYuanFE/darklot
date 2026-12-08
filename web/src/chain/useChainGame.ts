@@ -1,11 +1,13 @@
 // On-chain game loop: polls the DarkLot table the connected wallet sits at, decrypts what it may know, and maps it to
 // the same Game shape the prototype UI renders. Scouts are queued with join / bid and answered before the next round.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { encodeAbiParameters, parseAbi, parseEventLogs, zeroHash, type Address, type Hex } from 'viem'
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi'
 import { sepolia } from 'wagmi/chains'
-import { ROLES, ROUNDS, SLOTS, bidCost, decodeScout, emptyIntel, itemFromReveal, scoutId, type Item, type Role, type Tier } from '@/game/engine.ts'
-import { NOTE, crateNote, feedbackText, type Game, type Note, type ScoutKind } from '@/game/useGame.ts'
+import { ROLES, ROUNDS, SLOTS, bidCost, decodeScout, emptyIntel, itemFromReveal, scoutId, type AuctionRules, type Item, type Role, type ScoutKind, type Tier } from '@/game/engine.ts'
+import { NOTE, crateNote, feedbackText, type Game, type Note } from '@/game/table.ts'
+import { auctionRuleCalls } from './auctionRules.ts'
 import { abi, CUSDT, DARKLOT, FAUCET } from './darklot.ts'
 import { ensureAuth, encrypt16, encrypt64, fhe, hasAuth, publicDecrypt, userDecrypt } from './fhe.ts'
 import { inventoryContract } from './inventory.ts'
@@ -34,10 +36,29 @@ type ScoutChoice = ScoutKind | 'sampleVoucher'
 type BidSendStage = 'wallet' | 'broadcast'
 export type BidStage = BidSendStage | 'encrypting' | 'sealed' | 'failed'
 type BidProgress = { user: Address; tableId: bigint; round: number; stage: BidStage }
+type TableAction = 'join' | 'bid' | 'buyTickets' | 'revealCusdt' | 'dripCusdt' | 'claimRelief' | 'leaveSeat'
+
+function chainErrorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  const summary = (error as { shortMessage?: string } | null)?.shortMessage ?? message
+  if (/Relayer API error|Transaction failed: server returned an error response/i.test(message)) {
+    return t('The Zama testnet relayer is temporarily unavailable. Try again later.', 'Zama 测试网中继暂时不可用，请稍后重试。')
+  }
+  if (/user (rejected|denied)/i.test(summary)) return t('You cancelled the wallet request.', '你已取消钱包请求。')
+  if (/insufficient funds/i.test(summary)) return t('Your wallet needs more Sepolia ETH for gas.', '钱包的 Sepolia ETH 不足以支付 Gas。')
+  if (/\bNoTicket\b/.test(message)) return t('Buy a ticket before taking a seat.', '请先购买门票再入座。')
+
+  const firstLine = summary.split('\n')[0].trim()
+  return firstLine && firstLine.length <= 140 && !/https?:\/\/|0x[0-9a-f]{16,}/i.test(firstLine)
+    ? firstLine
+    : t('Please try again in a moment.', '请稍后重试。')
+}
 
 type Snapshot = {
   user: Address
   balance: number
+  grant: bigint
+  rules: AuctionRules
   registered: boolean
   tickets: number
   cusdt?: bigint // micro-cUSDT; undefined until the user has a decryption permit
@@ -55,13 +76,14 @@ export function useChainGame() {
   const { data: wallet } = useWalletClient({ chainId: sepolia.id })
   const [snapshot, setSnap] = useState<Snapshot | null>(null)
   const snap = snapshot?.user === user ? snapshot : null
-  const [dismissed, setDismissed] = useState<bigint>()
+  const watchedTable = useRef<{ user: Address; id: bigint } | undefined>(undefined)
   const [choice, setChoice] = useState<{ kind: ScoutChoice; user: Address; tableId: bigint; round: number }>()
   const [opened, setOpened] = useState({ id: -1n, n: 0 })
-  const [busy, setBusy] = useState<string | null>(null)
+  const [pendingAction, setPendingAction] = useState<TableAction>()
+  const actionInFlight = useRef(false)
   const [bidProgress, setBidProgress] = useState<BidProgress>()
-  const [error, setError] = useState<string | null>(null)
-  const [syncError, setSyncError] = useState<string | null>(null)
+  const [bidError, setBidError] = useState<string | null>(null)
+  const [syncError, setSyncError] = useState<{ user: Address; message: string }>()
   const [tick, setTick] = useState(0)
   const inFlight = useRef(false)
   const lastBlock = useRef(0n)
@@ -75,7 +97,7 @@ export function useChainGame() {
     const blockNumber = latest > lastBlock.current ? latest : lastBlock.current
     lastBlock.current = blockNumber
     const c = { address: DARKLOT, abi } as const
-    const [openBots, openPvp, count, balance, registered, tickets] = await client.multicall({
+    const [openBots, openPvp, count, balance, registered, tickets, bidCap, feePct, grant] = await client.multicall({
       allowFailure: false,
       blockNumber,
       contracts: [
@@ -85,6 +107,7 @@ export function useChainGame() {
         { ...c, functionName: 'balanceOf', args: [user] },
         { ...c, functionName: 'registered', args: [user] },
         { ...c, functionName: 'tickets', args: [user] },
+        ...auctionRuleCalls,
       ],
     })
     const [balanceH, [scoutSupport, vouchers]] = await Promise.all([
@@ -100,7 +123,8 @@ export function useChainGame() {
     const cusdt = balanceH === zeroHash ? 0n : hasAuth(user) ? ((await userDecrypt(wallet, user, [balanceH], CUSDT))(balanceH) as bigint) : undefined
     const ids: bigint[] = []
     for (let id = count - 1n; id >= 0n && id + RECENT >= count; id--) ids.push(id)
-    for (const id of [openBots, openPvp]) if (!ids.includes(id)) ids.push(id)
+    const watchedId = watchedTable.current?.user === user ? watchedTable.current.id : undefined
+    for (const id of [openBots, openPvp, watchedId]) if (id !== undefined && !ids.includes(id)) ids.push(id)
     const infos = await client.multicall({
       allowFailure: false,
       blockNumber,
@@ -114,17 +138,21 @@ export function useChainGame() {
     const tables = ids.map((id, k) => ({ id, info: infos[k], seats: seatRows.slice(at, (at += infos[k][3])) }))
     const seatedAt = (id: bigint) => infos[ids.indexOf(id)][3]
     const base = {
-      user, balance: Number(balance), registered, tickets, cusdt, scoutTools: scoutSupport.status === 'success',
+      user, balance: Number(balance), grant, registered, tickets, cusdt, scoutTools: scoutSupport.status === 'success',
+      rules: { bidCap: Number(bidCap), feePct: Number(feePct) },
       sampleVouchers: vouchers.status === 'success' ? vouchers.result : undefined,
       waiting: { bots: seatedAt(openBots), pvp: seatedAt(openPvp) },
     }
-    const mine = tables.find((t) => t.seats.some(([p]) => p.toLowerCase() === user.toLowerCase()))
-    if (!mine || mine.id === dismissed) return { ...base, game: null }
+    const player = user.toLowerCase()
+    const myTables = tables.filter(({ seats }) => seats.some(([address]) => address.toLowerCase() === player))
+    // Old finished seats stay on chain. Only replay the result of a table observed live on this visit.
+    const mine = myTables.find(({ info }) => info[1] !== DONE) ?? myTables.find(({ id }) => id === watchedId)
+    if (!mine) return { ...base, game: null }
 
     const { id, info, seats } = mine
     const [mode, phase, infoRound, seated, deadline, winner, sold, price, value] = info
     const tableMode: ChainMode = mode === MODES.pvp ? 'pvp' : 'bots'
-    const me = seats.findIndex(([p]) => p.toLowerCase() === user.toLowerCase())
+    const me = seats.findIndex(([address]) => address.toLowerCase() === player)
     const myRole = seats[me][1]
     const round = Math.max(1, infoRound)
     const reveals = base.scoutTools && phase !== SEATING
@@ -139,7 +167,6 @@ export function useChainGame() {
       reserve: 0,
       seats: seats.map(([player, role], s) => ({
         name: s === me ? NOTE.you : short(player),
-        kind: s === me ? 'you' : 'balanced',
         role: ROLES[role] as Role,
       })),
       me,
@@ -255,7 +282,7 @@ export function useChainGame() {
       game.lot = items.map((h) => itemFromReveal(...(h.map(pv) as [unknown, unknown, unknown])))
       game.reserve = Number(pv(reserveH))
       const net = seats.map(() => 0)
-      if (sold) net[winner] += value - Math.floor(bidCost(price)) // contract floors the fee
+      if (sold) net[winner] = value - bidCost(price, base.rules.feePct)
       game.result = { winner, price, value, sold, net, round }
     }
     return { ...base, game, tableId: id, mode: tableMode }
@@ -268,8 +295,10 @@ export function useChainGame() {
       if (inFlight.current) return
       inFlight.current = true
       try {
-        const s = await load(user, (e) =>
-          live && setSnap((prev) => {
+        const s = await load(user, (e) => {
+          if (!live || e.tableId === undefined) return
+          watchedTable.current = { user: e.user, id: e.tableId }
+          setSnap((prev) => {
             const g = prev?.user === e.user && prev.tableId === e.tableId ? prev.game : null
             const next = e.game!
             if (g?.phase === next.phase && g.round === next.round) return prev
@@ -279,15 +308,18 @@ export function useChainGame() {
               publicTierSlot: g.publicTierSlot, publicSlot: g.publicSlot,
             } : next
             return { ...e, game: { ...game, intelPending: true } }
-          }),
-        )
+          })
+        })
         if (live) {
+          const watched = watchedTable.current
+          // A public decryption can finish after the player has already closed the result.
+          if (s.game?.result && (watched?.user !== s.user || watched.id !== s.tableId)) return
+          watchedTable.current = s.tableId === undefined ? undefined : { user: s.user, id: s.tableId }
           setSnap(s)
-          setSyncError(null)
+          setSyncError(undefined)
         }
       } catch (e) {
-        // UI boundary: show it and retry on the next poll.
-        if (live) setSyncError((e as Error).message.split('\n')[0])
+        if (live) setSyncError({ user, message: chainErrorMessage(e) })
       } finally {
         inFlight.current = false
       }
@@ -298,7 +330,7 @@ export function useChainGame() {
       live = false
       clearInterval(t)
     }
-  }, [user, client, wallet, dismissed, tick])
+  }, [user, client, wallet, tick])
 
   // Opening: lift one tarp at a time once the lot is public.
   const done = snap?.game?.result ? snap.tableId! : undefined
@@ -337,24 +369,35 @@ export function useChainGame() {
     return receipt
   }
 
-  async function act(label: string, fn: (user: Address) => Promise<void>) {
-    if (!user) return setError('Connect a wallet first.')
-    setBusy(label)
-    setError(null)
+  async function act(action: TableAction, notification: { loading: string; success: string } | null, fn: (user: Address) => Promise<void>) {
+    if (actionInFlight.current) return
+    if (!user || !wallet || !client) {
+      toast.error(t('Connect a wallet first.', '请先连接钱包。'))
+      return
+    }
+    actionInFlight.current = true
+    setPendingAction(action)
+    setBidError(null)
+    const toastId = notification ? toast.loading(notification.loading) : undefined
     try {
       await fn(user)
       setTick((t) => t + 1)
+      if (notification) toast.success(notification.success, { id: toastId })
     } catch (e) {
-      // UI boundary: the player sees why the transaction did not go through.
-      setError((e as { shortMessage?: string }).shortMessage ?? (e as Error).message.split('\n')[0])
+      const description = chainErrorMessage(e)
+      if (notification) toast.error(t('Action incomplete', '操作未完成'), { id: toastId, description, duration: 8000 })
+      else setBidError(description)
     } finally {
-      setBusy(null)
+      actionInFlight.current = false
+      setPendingAction(undefined)
     }
   }
 
   return {
     game,
+    rules: snap?.rules,
     balance: snap?.balance,
+    grant: snap?.grant,
     registered: snap?.registered,
     tickets: snap?.tickets,
     cusdt: snap?.cusdt,
@@ -364,11 +407,13 @@ export function useChainGame() {
     scoutTools: snap?.scoutTools,
     sampleVouchers: snap?.sampleVouchers,
     queued,
-    busy,
+    busy: pendingAction !== undefined,
+    pendingAction,
     bidStage,
-    error: error ?? syncError,
+    bidError,
+    syncError: syncError?.user === user ? syncError?.message : undefined,
     join: (mode: ChainMode, role: Role, scout?: ScoutKind) =>
-      act(t('Taking a seat', '正在入座'), async (user) => {
+      act('join', { loading: t('Taking a seat…', '正在入座…'), success: t('Seat confirmed', '已成功入座') }, async (user) => {
         await ensureAuth(wallet!, user) // sign the decryption permit now, not mid-round
         await send('join', [
           MODES[mode], ROLES.indexOf(role as (typeof ROLES)[number]), scoutId(snap?.scoutTools ? scout : undefined), 0,
@@ -381,7 +426,7 @@ export function useChainGame() {
       setChoice(queued === kind ? undefined : { kind, user, tableId: snap.tableId, round: game.round })
     },
     bid: (amount: number) =>
-      act(t('Sealing your bid', '正在密封出价'), async (user) => {
+      act('bid', null, async (user) => {
         const id = snap?.tableId
         if (id === undefined || !game) throw new Error('not seated at a table')
         const q = snap?.scoutTools && game.round < ROUNDS ? queued : undefined
@@ -400,7 +445,7 @@ export function useChainGame() {
       }),
     /** Pays n cUSDT through transferAndCall, then confirms the order with its publicly decrypted `paid` flag. */
     buyTickets: (n: number) =>
-      act(t(`Buying ${n} tickets`, `正在购买 ${n} 张门票`), async (user) => {
+      act('buyTickets', { loading: t(`Buying ${n} tickets…`, `正在购买 ${n} 张门票…`), success: t(`${n} tickets purchased`, `已购买 ${n} 张门票`) }, async (user) => {
         const enc = await encrypt64(CUSDT, user, BigInt(n) * TICKET_PRICE)
         const data = encodeAbiParameters([{ type: 'uint32' }], [n])
         const hash = await wallet!.writeContract({
@@ -416,23 +461,30 @@ export function useChainGame() {
         await send('confirmTickets', [ordered.args.purchaseId, res.abiEncodedClearValues, res.decryptionProof])
       }),
     /** Signs the decryption permit so the cUSDT balance (and table intel) can be read. */
-    revealCusdt: () => act(t('Signing the decryption permit', '正在签署解密授权'), (user) => ensureAuth(wallet!, user)),
+    revealCusdt: () =>
+      act('revealCusdt', { loading: t('Signing the decryption permit…', '正在签署解密授权…'), success: t('Decryption permit signed', '已签署解密授权') }, (user) => ensureAuth(wallet!, user)),
     /** Testnet faucet: 10 cUSDT in one transaction. */
     dripCusdt: () =>
-      act(t('Getting test cUSDT', '正在领取测试 cUSDT'), async (user) => {
+      act('dripCusdt', { loading: t('Getting test cUSDT…', '正在领取测试 cUSDT…'), success: t('10 test cUSDT received', '已领取 10 测试 cUSDT') }, async (user) => {
         const hash = await wallet!.writeContract({ address: FAUCET, abi: faucetAbi, functionName: 'drip', account: user, chain: sepolia })
         const receipt = await client!.waitForTransactionReceipt({ hash })
         if (receipt.status !== 'success') throw new Error(`faucet reverted: ${hash}`)
       }),
-    claimRelief: () => act(t('Claiming relief', '正在领取救济'), async () => void (await send('claimRelief', []))),
+    claimRelief: () =>
+      act('claimRelief', { loading: t('Claiming relief…', '正在领取救济…'), success: t('Relief chips received', '已领取救济筹码') }, async () => void (await send('claimRelief', []))),
     /** Hides a finished table and returns to the lobby. */
     dismiss: () => {
-      setDismissed(snap?.tableId)
+      if (!snap?.game?.result) return
+      watchedTable.current = undefined
+      setSnap((current) => current?.user === snap.user && current.tableId === snap.tableId
+        ? { ...current, game: null, tableId: undefined, mode: undefined }
+        : current)
       setChoice(undefined)
+      setTick((value) => value + 1)
     },
     /** Gives up a seat before the table fills; stake and ticket come back. */
     leaveSeat: () =>
-      act(t('Leaving the table', '正在离座'), async () => {
+      act('leaveSeat', { loading: t('Leaving the table…', '正在离座…'), success: t('Seat left and stake and ticket refunded', '已离座，押金和门票已退回') }, async () => {
         if (snap?.tableId === undefined) throw new Error('not seated at a table')
         await send('leave', [snap.tableId])
       }),

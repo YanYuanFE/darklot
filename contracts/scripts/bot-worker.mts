@@ -55,6 +55,7 @@ export async function createBot({
   if ((await provider.getNetwork()).chainId !== 11155111n) throw new Error("Bot RPC must connect to Sepolia.");
 
   const game = new ethers.Contract(GAME, abi, provider);
+  const [bidCap, feePct] = (await Promise.all([game.BID_CAP(), game.FEE_PCT()])).map(Number);
   const scoutView = new ethers.Contract(GAME, ["function seatScouts(uint256,uint8) view returns (uint8[3])"], provider);
   const scoutTools = await scoutView.seatScouts(0, 0).then(() => true, (error: unknown) => {
     if (ethers.isError(error, "CALL_EXCEPTION")) return false; // earlier Sepolia deployment
@@ -211,7 +212,7 @@ export async function createBot({
     const rng = mulberry32(p.seed ^ Math.imul(round, 0x9e3779b9));
     const { mean } = estimate(p.intel, rng);
     const floor = round === 3 ? Math.floor(mean * 0.8) : 0;
-    const bid = clampBid(Math.max(botBid(round, mean, p.persona, rng), floor), p.bid);
+    const bid = clampBid(Math.max(botBid(round, mean, p.persona, rng, feePct), floor), p.bid, bidCap);
     const next = scoutId(scoutTools && round < 3 ? botScout(round + 1, ROLES[p.role]) : undefined);
     const enc = await fhe.createEncryptedInput(GAME, w.address).add16(bid).encrypt();
     await send(w, "bid", [id, enc.handles[0], ZERO, enc.inputProof, next, 0]);
