@@ -249,8 +249,9 @@ export async function createBot({
       if ((await game.tickets(w.address)) > 0n) return;
     }
 
-    await (await (faucet.connect(w) as ethers.Contract).drip()).wait(1, TX_TIMEOUT);
+    // Request the proof first so a relayer outage does not spend gas on repeated faucet calls.
     const enc = await fhe.createEncryptedInput(CUSDT, w.address).add64(BigInt(RESTOCK) * TICKET_PRICE).encrypt();
+    await (await (faucet.connect(w) as ethers.Contract).drip()).wait(1, TX_TIMEOUT);
     const data = ethers.AbiCoder.defaultAbiCoder().encode(["uint32"], [RESTOCK]);
     const receipt = await (
       await (token.connect(w) as ethers.Contract).confidentialTransferAndCall(GAME, enc.handles[0], enc.inputProof, data)
