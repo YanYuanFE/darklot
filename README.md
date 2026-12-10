@@ -41,14 +41,16 @@ npx hardhat test
 npm run lint
 ```
 
-Deploy to Sepolia and refresh the frontend ABI & addresses:
+Deploy `DarkLot` only to Sepolia (keeps the existing `CUSDTFaucet` deployment) and refresh the frontend ABI & addresses:
 
 ```bash
 cd contracts
-npx hardhat deploy --network sepolia --reset
+npx hardhat deploy --network sepolia --tags DarkLot
 cd ../web
 npm run abi
 ```
+
+To deploy the testnet faucet separately: `npx hardhat deploy --network sepolia --tags CUSDTFaucet`.
 
 ### Frontend
 
