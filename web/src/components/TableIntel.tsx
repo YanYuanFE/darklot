@@ -8,16 +8,28 @@ import { cn } from '@/lib/utils'
 function IntelLine({ note, showRound = false }: { note: Note; showRound?: boolean }) {
   const publicNote = note.source === 'public'
   const Icon = publicNote ? Eye : Lock
+  const visibility = publicNote ? t('Public', '公开') : t('Only you', '仅你可见')
+  if (!showRound) {
+    return (
+      <li className="grid grid-cols-[0.875rem_minmax(0,1fr)] items-center gap-x-2 border-t py-1.5 text-xs leading-snug">
+        <span className={cn('inline-flex items-center', publicNote ? 'text-muted-foreground' : 'text-primary')} title={visibility}>
+          <Icon className="size-3.5 shrink-0" aria-hidden />
+          <span className="sr-only">{visibility}</span>
+        </span>
+        <span className="min-w-0 text-pretty">{note.text}</span>
+      </li>
+    )
+  }
   return (
-    <li className="flex items-baseline gap-2 border-t py-1 text-xs leading-snug sm:py-1.5 sm:text-sm">
-      <span className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs', publicNote ? 'text-muted-foreground' : 'text-primary')}>
+    <li className="grid grid-cols-[4.5rem_2.75rem_minmax(0,1fr)] items-baseline gap-x-2 border-t py-1.5 text-xs leading-snug">
+      <span className={cn('inline-flex items-center gap-1 whitespace-nowrap', publicNote ? 'text-muted-foreground' : 'text-primary')}>
         <Icon className="size-3 shrink-0" aria-hidden />
-        {publicNote ? t('Public', '公开') : t('Only you', '仅你可见')}
+        {visibility}
       </span>
-      <span className="min-w-0">
-        {showRound && <span className="mr-1.5 text-xs text-muted-foreground">{t(`R${note.round}`, `第 ${note.round} 轮`)}</span>}
-        {note.text}
+      <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+        {t(`R${note.round}`, `第 ${note.round} 轮`)}
       </span>
+      <span className="min-w-0 text-pretty">{note.text}</span>
     </li>
   )
 }
@@ -39,7 +51,7 @@ export function TableIntel({ game, notes }: { game: Game; notes: readonly Note[]
           </span>
         )}
       </div>
-      <div aria-live="polite" aria-atomic="true" className="max-h-36 overflow-y-auto">
+      <div aria-live="polite" aria-atomic="true" className="max-h-44 overflow-y-auto">
         {notes.length > 0 ? (
           <ul>{notes.map((note, index) => <IntelLine key={`${note.round}:${note.source}:${note.scout ?? ''}:${note.text}:${index}`} note={note} />)}</ul>
         ) : (

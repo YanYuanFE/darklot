@@ -375,6 +375,50 @@ function ModePicker({ mode, setMode, waiting }: { mode: ChainMode; setMode: (m: 
   )
 }
 
+function LobbyScoutPicker({ picked, onPick, disabled }: {
+  picked?: ScoutKind
+  onPick: (kind: ScoutKind) => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-3">
+      {SCOUT_KINDS.map((kind) => {
+        const { name, hint } = SCOUT_TOOLS[kind]
+        const Icon = SCOUT_ICONS[kind]
+        const active = picked === kind
+        return (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={active}
+            disabled={disabled}
+            onClick={() => onPick(kind)}
+            className={cn(
+              'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-2.5 gap-y-1.5 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+              active ? 'border-primary bg-primary/10' : 'bg-background/40 hover:bg-secondary',
+            )}
+          >
+            <Icon className="mt-0.5 size-4 text-primary" aria-hidden />
+            <div className="min-w-0">
+              <span className="block text-sm font-semibold leading-tight">{name}</span>
+              <span className="mt-1 block text-xs leading-snug text-pretty text-muted-foreground">{hint}</span>
+            </div>
+            <span
+              className={cn(
+                'grid size-5 shrink-0 place-items-center rounded-full border',
+                active && 'border-primary bg-primary text-primary-foreground',
+              )}
+              aria-hidden
+            >
+              {active && <Check className="size-3" />}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function RolePicker({ role, setRole }: { role: Role; setRole: (r: Role) => void }) {
   return (
     <div role="radiogroup" aria-labelledby="pick-role" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -415,6 +459,7 @@ export default function App() {
   const tableMode = chain.tableMode ?? mode
   const [role, setRole] = useState<Role>('eye')
   const [firstPick, setFirstPick] = useState<ScoutKind>()
+  const [noToolBid, setNoToolBid] = useState<{ tableId?: bigint; round: number; amount: number } | null>(null)
   const now = useNow()
   const left = game ? Math.max(0, game.deadline - now) : undefined
   const needsRelief = chain.registered === true && chain.balance !== undefined && chain.balance < RELIEF_BELOW
@@ -466,6 +511,25 @@ export default function App() {
       !chain.wrongNetwork &&
       (game.phase === 'resolving' ||
         ((game.phase === 'bidding' || game.phase === 'waiting') && (left === 0 || game.sealed.every(Boolean))))
+    const canPickTool =
+      chain.scoutTools === true &&
+      game.phase === 'bidding' &&
+      chain.bidStage !== 'sealed' &&
+      game.round < ROUNDS &&
+      !game.scouted &&
+      SCOUT_KINDS.some((kind) => !game.used.includes(kind))
+    const pendingNoToolBid =
+      canPickTool && !chain.queued && noToolBid !== null && noToolBid.tableId === chain.tableId && noToolBid.round === game.round
+        ? noToolBid.amount
+        : null
+    const handleBid = (amount: number) => {
+      if (canPickTool && !chain.queued) {
+        setNoToolBid({ tableId: chain.tableId, round: game.round, amount })
+        return
+      }
+      setNoToolBid(null)
+      chain.bid(amount)
+    }
     return (
       <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
         <SiteHeader current="play" compact>{chips}</SiteHeader>
@@ -575,7 +639,7 @@ export default function App() {
             game={game}
             seconds={left}
             rules={rules}
-            bid={chain.bid}
+            bid={handleBid}
             stage={chain.bidStage}
             error={chain.bidError}
             busy={chain.busy || chain.wrongNetwork}
@@ -586,6 +650,47 @@ export default function App() {
             <Result game={game} next={next} feePct={rules.feePct} inventory={chain.sampleVouchers !== undefined} />
           </footer>
         ) : null}
+        <Dialog.Root open={pendingNoToolBid !== null} onOpenChange={(open) => { if (!open) setNoToolBid(null) }}>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 z-30 bg-black/65" />
+            <Dialog.Popup className="fixed inset-x-4 top-1/2 z-40 mx-auto max-w-md -translate-y-1/2 rounded-xl border bg-card p-4 shadow-lg sm:p-5">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <Dialog.Title className="text-lg font-semibold text-balance">
+                  {t('No tool selected for next round', '尚未选择下一轮情报道具')}
+                </Dialog.Title>
+                <Dialog.Close render={<Button variant="ghost" size="icon-lg" aria-label={t('Close', '关闭')} />}>
+                  <X aria-hidden />
+                </Dialog.Close>
+              </div>
+              <p className="text-sm leading-relaxed text-pretty text-muted-foreground">
+                {t(
+                  'Tools are free and bundled into this bid transaction. Do you want to pick one first, or seal your bid without a tool?',
+                  '情报道具免费，且随本次出价一并提交、不额外消耗交易。要先选一件道具，还是直接密封出价？',
+                )}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const amount = pendingNoToolBid!
+                    setNoToolBid(null)
+                    chain.bid(amount)
+                  }}
+                >
+                  {t('Bid without a tool', '不用道具，直接出价')}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setNoToolBid(null)
+                    document.getElementById('scout-tools')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  }}
+                >
+                  {t('Pick a tool first', '先去选道具')}
+                </Button>
+              </div>
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
       </div>
     )
   }
@@ -626,28 +731,37 @@ export default function App() {
             <h1 className="mb-4 pt-2 font-display text-3xl text-balance sm:mb-5 sm:pt-4 sm:text-5xl">
               {t('Auction lobby', '拍卖大厅')}
             </h1>
-            <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_17rem] md:gap-4">
-              <div className="space-y-3">
-                <section aria-labelledby="pick-table">
-                  <h2 id="pick-table" className="mb-2 text-lg font-semibold">{t('Choose a table', '选择牌桌')}</h2>
-                  <ModePicker mode={mode} setMode={setMode} waiting={isConnected ? chain.waiting : undefined} />
+            <div className="space-y-3">
+              <section aria-labelledby="pick-table">
+                <h2 id="pick-table" className="mb-2 text-lg font-semibold">{t('Choose a table', '选择牌桌')}</h2>
+                <ModePicker mode={mode} setMode={setMode} waiting={isConnected ? chain.waiting : undefined} />
+              </section>
+              <section aria-labelledby="pick-role" className="rounded-xl border bg-card p-3 sm:p-4">
+                <h2 id="pick-role" className="text-lg font-semibold">{t('Choose a role', '选择角色')}</h2>
+                <p className="mt-1 mb-3 text-sm text-pretty text-muted-foreground">{t('Everyone sees your role. Its clues are private to you.', '角色公开，角色提供的线索只有你能看到。')}</p>
+                <RolePicker role={role} setRole={setRole} />
+              </section>
+              {chain.scoutTools !== false && (
+                <section aria-labelledby="pick-scout" className="rounded-xl border bg-card p-3 sm:p-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 id="pick-scout" className="text-lg font-semibold">{t('Tool before round 1', '首轮情报道具')}</h2>
+                    <span className="text-xs text-muted-foreground">
+                      {firstPick
+                        ? t(`Selected: ${SCOUT_TOOLS[firstPick].name} (click again to clear)`, `已选：${SCOUT_TOOLS[firstPick].name}（再点一次可取消）`)
+                        : t('Optional · free · private to you', '自选一件 · 免费 · 结果仅你可见')}
+                    </span>
+                  </div>
+                  <p className="mt-1 mb-3 text-sm text-pretty text-muted-foreground">
+                    {t('Bring one tool into round 1 for an extra private clue as soon as the lot seals.', '入座时可免费带一件情报道具，封仓后开局立刻获得额外私有线索。')}
+                  </p>
+                  <LobbyScoutPicker
+                    picked={firstPick}
+                    onPick={(kind) => setFirstPick((current) => current === kind ? undefined : kind)}
+                    disabled={chain.busy}
+                  />
                 </section>
-                <section aria-labelledby="pick-role" className="rounded-xl border bg-card p-3 sm:p-4">
-                  <h2 id="pick-role" className="text-lg font-semibold">{t('Choose a role', '选择角色')}</h2>
-                  <p className="mt-1 mb-3 text-sm text-pretty text-muted-foreground">{t('Everyone sees your role. Its clues are private to you.', '角色公开，角色提供的线索只有你能看到。')}</p>
-                  <RolePicker role={role} setRole={setRole} />
-                </section>
-              </div>
-              <aside className="space-y-3 md:pt-9">
-                {chain.scoutTools && (
-                  <section aria-labelledby="pick-scout" className="space-y-2 rounded-xl border bg-card p-3 sm:p-4">
-                    <h2 id="pick-scout" className="font-semibold">{t('Tool before round 1', '首轮情报道具')}</h2>
-                    <ScoutPicker picked={firstPick} onPick={(kind) => setFirstPick((current) => current === kind ? undefined : kind)} disabled={chain.busy} listOnDesktop />
-                    <p className="text-sm text-muted-foreground">{firstPick ? SCOUT_TOOLS[firstPick].hint : t('Optional. Only you see the result.', '自选一件，结果只有你能看见。')}</p>
-                  </section>
-                )}
-                <Reference feePct={rules?.feePct} />
-              </aside>
+              )}
+              <Reference feePct={rules?.feePct} />
             </div>
           </>
         )}
@@ -658,7 +772,12 @@ export default function App() {
             <p className="text-sm text-pretty text-muted-foreground">
               {game
                 ? t(`Leave before the table fills to recover your ticket and ${STAKE}-chip stake.`, `坐满前离座，门票和 ${STAKE} 筹码押金会退回。`)
-                : t(`A seat uses 1 ticket and locks a ${STAKE}-chip stake.`, `入座消耗 1 张门票，并锁定 ${STAKE} 筹码作为押金。`)}
+                : firstPick
+                  ? t(
+                      `A seat uses 1 ticket and locks a ${STAKE}-chip stake. Round-1 tool: ${SCOUT_TOOLS[firstPick].name}.`,
+                      `入座消耗 1 张门票，锁定 ${STAKE} 筹码押金。已选首轮道具：${SCOUT_TOOLS[firstPick].name}。`,
+                    )
+                  : t(`A seat uses 1 ticket and locks a ${STAKE}-chip stake.`, `入座消耗 1 张门票，并锁定 ${STAKE} 筹码作为押金。`)}
             </p>
             <p className="text-xs text-muted-foreground/80">
               This project is not audited, endorsed or operated by Zama. Use at your own risk.

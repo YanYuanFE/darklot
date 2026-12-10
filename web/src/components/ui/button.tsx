@@ -49,20 +49,19 @@ function Button({
   children,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { loading?: boolean }) {
+  const iconOnly = typeof size === "string" && size.startsWith("icon")
   return (
     <ButtonPrimitive
       data-slot="button"
       {...props}
       aria-busy={loading || props['aria-busy']}
       disabled={disabled || loading}
-      className={cn(buttonVariants({ variant, size }), loading && 'relative cursor-wait disabled:pointer-events-auto disabled:opacity-80', className)}
+      className={cn(buttonVariants({ variant, size }), loading && 'cursor-wait disabled:pointer-events-auto disabled:opacity-80', className)}
     >
       {loading ? (
         <>
-          <span className="inline-flex items-center justify-center gap-[inherit] opacity-0">{children}</span>
-          <span className="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden>
-            <LoaderCircle className="motion-safe:animate-spin" />
-          </span>
+          <LoaderCircle className="motion-safe:animate-spin" aria-hidden />
+          {!iconOnly && children}
         </>
       ) : children}
     </ButtonPrimitive>

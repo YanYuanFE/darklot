@@ -62,9 +62,10 @@ export function BidDock({ game, seconds, rules, bid, stage, error, busy, submitt
   return (
     <section
       aria-label={t('Bid controls', '出价操作')}
-      className="bg-background pb-[env(safe-area-inset-bottom)] sm:px-4 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="bg-background pb-[env(safe-area-inset-bottom)] sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
-      <div className="mx-auto max-w-6xl border-t border-primary/45 bg-card px-3 py-2 sm:rounded-xl sm:border sm:px-4 sm:py-3">
+      <div className="mx-auto w-full max-w-6xl sm:px-4">
+        <div className="border-t border-primary/45 bg-card px-3 py-2 sm:rounded-xl sm:border sm:px-4 sm:py-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
           <span className="flex items-center gap-2 font-semibold">
             <Lock className="size-3.5 text-primary" aria-hidden />
@@ -124,7 +125,7 @@ export function BidDock({ game, seconds, rules, bid, stage, error, busy, submitt
                 disabled={locked || !valid}
                 loading={submitting}
               >
-                <Gavel className="hidden size-4 sm:block" /> {t('Seal bid', '密封出价')}
+                {!submitting && <Gavel className="hidden size-4 sm:block" />} {t('Seal bid', '密封出价')}
               </Button>
             </div>
             <div className="space-y-1.5 sm:col-start-1 sm:row-start-1">
@@ -165,6 +166,7 @@ export function BidDock({ game, seconds, rules, bid, stage, error, busy, submitt
             {status}
           </p>
         )}
+        </div>
       </div>
     </section>
   )
