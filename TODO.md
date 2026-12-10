@@ -42,8 +42,8 @@
 ## 阶段 2：上链联调（12/04 – 12/08）
 
 - [x] Sepolia 部署，链上复测 HCU
-  - 当前合约 `0xF1ABb5328a579ecD68206046B4A42a9942b46613`（新版道具、cUSDT 门票、赛季记分、owner 提款），沿用水龙头 `0xC7f2c2478255678DC4162ADcF62e0A72FCDc320b`。[部署交易](https://sepolia.etherscan.io/tx/0xa45930da826d681aa1c3259279af35d28164178c83581bde4b04b3ed01a08849)
-  - `0xC3A9…D9CCa`（旧道具）、`0xE064…3Ca5`（无提款）、`0xb32A…17F0`（筹码门票）、`0x68D8…1697`（单队列）和 `0x00d2…024B`（60 秒窗口）已弃用
+  - 当前合约 `0x0942051a37e1A6CfbED61b69BAD9Fb6AD78E3bDB`（`RELIEF=400`、封仓 HCU 优化、跨赛季门票归属、防 `prevrandao` 抽检、0 出价反馈修复），水龙头 `0x4eD0563C8b9d17ad6aA0C2A701353B5174A5CcB7`。[部署交易](https://sepolia.etherscan.io/tx/0xa28421e2471a8147f8477fbdaa993a199631970edb4b288bdfd93cd41b03fe78)
+  - `0x93Dc…9B3D`、`0xF1AB…6613`、`0xC3A9…D9CCa`、`0xE064…3Ca5`、`0xb32A…17F0`、`0x68D8…1697` 和 `0x00d2…024B` 已弃用
 - [x] 机器人进程：3 个钱包补位、随机选角色、解密自己的情报出价、代调 `closeRound` / `finalizeRound`
   - `contracts/scripts/bot.ts`，运行：`BOT_KEYS=keys.json node scripts/bot.ts`；`scripts/join.ts` 用部署地址扮演真人入座
 - [x] 前端接链：RainbowKit + wagmi + relayer SDK（web 版）；未连钱包是本地练习桌，连上 Sepolia 是链上桌
@@ -56,7 +56,7 @@
 - [x] 中英文切换（`web/src/i18n.ts`，切换时刷新页面）
 - [x] cUSDT 门票（DESIGN §6.3）：transferAndCall 买门票 + 公开解密确认，90% 进赛季奖池、10% 归平台，按赛季记分；Sepolia 水龙头；机器人自动补票
   - owner 提款 `withdraw(to, amount)` + `scripts/withdraw.ts`，链下手动分红
-- [x] 排行榜页 `#/leaderboard`（扫 `Joined` 事件收集玩家，按赛季收益排名，满 5 局上榜）；牌桌侧栏 cUSDT 面板（加密余额、门票、水龙头、买票）
+- [x] 排行榜页 `/leaderboard`（扫 `Joined` 事件收集玩家，按赛季收益排名，满 5 局上榜）；牌桌侧栏 cUSDT 面板（加密余额、门票、水龙头、买票）
   - `scripts/join.ts`、`scripts/smoke-seat.ts` 还没改，现在要先有门票才能入座
 - [x] 完整对局在 Sepolia 上跑通（人 + 3 机器人），记录每局时长
   - 3 局：第 3 轮成交、流拍、第 1 轮 2 倍提前成交，清算金额全部核对无误

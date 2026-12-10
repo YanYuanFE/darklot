@@ -27,6 +27,7 @@ export type Game = {
   intelPending?: boolean
   publicTierSlot?: number
   publicSlot?: number
+  leader?: number
   opened: number
   result?: { winner: number; price: number; value: number; sold: boolean; net: number[]; round: number }
   sealed: boolean[]
@@ -73,4 +74,6 @@ export const NOTE = {
   low: (v: number) => t(`Scrap and Common together are worth ${v}`, `废料和寻常加起来值 ${v}`),
   fakes: (n: number) => t(`Forgeries in the lot: ${n}`, `货里有 ${n} 件仿造品`),
   rareValue: (v: number) => t(`Rare-looking goods are worth ${v} in total`, `外观为稀有的货，实际总值 ${v}`),
+  roundLeader: (round: number, who: string) => t(`Round ${round} leader: ${who}`, `第 ${round} 轮领先者：${who}`),
+  youLed: (round: number) => t(`You led round ${round}`, `你在第 ${round} 轮领先`),
 }

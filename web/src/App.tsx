@@ -1,9 +1,10 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { ConnectButton } from '@rainbow-me/rainbowkit'
-import { ArrowRight, Bot, Check, Eye, Lock, Scale, Search, Ticket, Users, X } from 'lucide-react'
+import { ArrowRight, Bot, Check, Crown, Eye, Lock, Scale, Search, Ticket, Users, X } from 'lucide-react'
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { useAccount } from 'wagmi'
+import { useAccount, useSwitchChain } from 'wagmi'
+import { sepolia } from 'wagmi/chains'
 import { RELIEF_BELOW, useChainGame, type ChainMode } from '@/chain/useChainGame.ts'
 import { BidDock } from '@/components/BidDock'
 import { Scene, TIER_COLOR } from '@/components/Scene'
@@ -94,6 +95,9 @@ function Seats({ game, compact }: { game: Game; compact?: boolean }) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 font-medium">
                 <span className="truncate">{s.role === 'none' ? s.name : ROLE_CARDS[s.role].name}</span>
+                {game.leader === i && game.phase !== 'settled' && (
+                  <Crown className="size-3.5 shrink-0 text-primary" aria-label={t('Leading', '当前领先')} />
+                )}
               </div>
               {s.role !== 'none' && <div className="truncate text-xs text-muted-foreground">{s.name}</div>}
               <div className="flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
@@ -182,8 +186,8 @@ function Result({ game, next, feePct, inventory }: {
                 `${game.seats[r.winner].name}在第 ${r.round} 轮以 ${r.price} 拿下这批货，实际值 ${r.value}。`,
               )
             : t(
-                `No sale: the top bid of ${r.price} missed the hidden reserve of ${game.reserve}. It was worth ${r.value}.`,
-                `流拍：最高出价 ${r.price} 没过暗底价 ${game.reserve}。这批货实际值 ${r.value}。`,
+                `No sale: the top bid missed the hidden reserve of ${game.reserve}. The lot was worth ${r.value}.`,
+                `流拍：最高出价未达到暗底价 ${game.reserve}。这批货实际值 ${r.value}。`,
               )}
         </p>
         <p className="text-sm text-muted-foreground">
@@ -262,12 +266,18 @@ function PlayDialog({ trigger, title, children }: { trigger: ReactElement; title
 
 function TicketsDialog({ chain }: { chain: ReturnType<typeof useChainGame> }) {
   const empty = chain.tickets === 0
+  const hasPending = chain.pendingPurchases.length > 0
   return (
     <PlayDialog
       title={t('Tickets', '门票')}
       trigger={
-        <Button size="lg" className="h-10 px-3" variant={empty ? 'default' : 'secondary'}>
-          <Ticket aria-hidden /> {empty ? t('Get tickets', '去购买门票') : t('Tickets', '门票')}
+        <Button size="lg" className="h-10 px-3" variant={empty || hasPending ? 'default' : 'secondary'}>
+          <Ticket aria-hidden />{' '}
+          {hasPending
+            ? t('Confirm tickets', '确认待到账门票')
+            : empty
+              ? t('Get tickets', '去购买门票')
+              : t('Tickets', '门票')}
         </Button>
       }
     >
@@ -276,7 +286,7 @@ function TicketsDialog({ chain }: { chain: ReturnType<typeof useChainGame> }) {
         <dd className="text-right">
           {chain.cusdt !== undefined
             ? (Number(chain.cusdt) / 1e6).toFixed(2)
-            : <Button variant="ghost" size="sm" loading={chain.pendingAction === 'revealCusdt'} disabled={chain.busy} onClick={chain.revealCusdt}>{t('Show', '显示')}</Button>}
+            : <Button variant="ghost" size="sm" loading={chain.pendingAction === 'revealCusdt'} disabled={chain.busy || chain.wrongNetwork} onClick={chain.revealCusdt}>{t('Show', '显示')}</Button>}
         </dd>
         <dt className="text-muted-foreground">{t('Tickets available', '可用门票')}</dt>
         <dd className="text-right font-semibold">{chain.tickets ?? '…'}</dd>
@@ -284,15 +294,46 @@ function TicketsDialog({ chain }: { chain: ReturnType<typeof useChainGame> }) {
       <p className="mt-2 text-sm text-pretty text-muted-foreground">
         {t('Your balance is encrypted on chain. Showing it requires a wallet signature.', '余额在链上加密，查看时需在钱包签名。')}
       </p>
+      {hasPending && (
+        <div className="mt-3 space-y-2 rounded-lg border border-primary/40 bg-primary/10 p-3">
+          <p className="text-sm font-medium">
+            {t('Unconfirmed ticket order found on chain.', '检测到链上有未确认的门票订单。')}
+          </p>
+          {chain.pendingPurchases.map((order) => (
+            <Button
+              key={order.id.toString()}
+              className="h-9 w-full"
+              loading={chain.pendingAction === 'confirmTickets'}
+              disabled={chain.busy || chain.wrongNetwork}
+              onClick={() => chain.confirmPendingTickets(order)}
+            >
+              {t(`Confirm order #${order.id} (${order.count} tickets)`, `确认订单 #${order.id}（${order.count} 张门票）`)}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="mt-3 grid gap-2">
-        <Button className="h-10" loading={chain.pendingAction === 'buyTickets'} disabled={chain.busy} onClick={() => chain.buyTickets(5)}>
+        <Button className="h-10" loading={chain.pendingAction === 'buyTickets'} disabled={chain.busy || chain.wrongNetwork} onClick={() => chain.buyTickets(5)}>
           {t('Buy 5 tickets (5 cUSDT)', '购买 5 张门票（5 cUSDT）')}
         </Button>
-        <Button className="h-10" variant="secondary" loading={chain.pendingAction === 'dripCusdt'} disabled={chain.busy} onClick={chain.dripCusdt}>
+        <Button className="h-10" variant="secondary" loading={chain.pendingAction === 'dripCusdt'} disabled={chain.busy || chain.wrongNetwork} onClick={chain.dripCusdt}>
           {t('Get 10 test cUSDT', '领取 10 测试 cUSDT')}
         </Button>
       </div>
     </PlayDialog>
+  )
+}
+
+function WrongNetworkBanner() {
+  const { switchChain, isPending, error } = useSwitchChain()
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/40 bg-card px-3 py-2.5 sm:px-4">
+      <p className="text-sm">{t('Switch your wallet to Sepolia to play.', '请将钱包切换到 Sepolia 测试网后再操作。')}</p>
+      <Button size="sm" variant="secondary" disabled={isPending} onClick={() => switchChain({ chainId: sepolia.id })}>
+        {isPending ? t('Switching…', '正在切换…') : t('Switch to Sepolia', '切换到 Sepolia')}
+      </Button>
+      {error && <p role="alert" className="basis-full text-xs text-[#ec907e]">{error.message.split('\n')[0]}</p>}
+    </div>
   )
 }
 
@@ -398,10 +439,11 @@ export default function App() {
   const showBidDock = game?.phase === 'bidding' || game?.phase === 'waiting' || game?.phase === 'resolving'
   const roundNotes = game?.notes.filter((note) => (note.availableRound ?? note.round) === game.round) ?? []
   const scoutNotes = roundNotes.filter((note) => note.scout)
-  const publicNote = roundNotes.findLast((note) => note.source === 'public')
-  const privateNote = roundNotes.findLast((note) => note.source === 'you')
-  const currentNotes = (scoutNotes.length ? [...scoutNotes, publicNote] : [publicNote, privateNote])
-    .filter((note) => note !== undefined).slice(0, 2)
+  const currentNotes = [
+    ...scoutNotes,
+    ...roundNotes.filter((note) => !note.scout && note.source === 'you'),
+    ...roundNotes.filter((note) => !note.scout && note.source === 'public'),
+  ]
   const highlights = new Map<number, string>()
   for (const note of scoutNotes.length ? scoutNotes : currentNotes) {
     if (note.crate) highlights.set(note.crate.slot, `${note.round}:${note.scout ?? note.source}:${note.crate.reveal}`)
@@ -420,31 +462,75 @@ export default function App() {
   )
 
   if (game && game.phase !== 'seating' && rules) {
+    const canAdvance =
+      !chain.wrongNetwork &&
+      (game.phase === 'resolving' ||
+        ((game.phase === 'bidding' || game.phase === 'waiting') && (left === 0 || game.sealed.every(Boolean))))
     return (
       <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
         <SiteHeader current="play" compact>{chips}</SiteHeader>
         <main key="active-table" className="mx-auto flex min-h-0 w-full max-w-6xl flex-col gap-2 overflow-y-auto px-3 pb-2 sm:px-4">
-          <div className="flex items-center justify-between gap-2">
+          {chain.wrongNetwork && <WrongNetworkBanner />}
+          {chain.needsAuth && !chain.wrongNetwork && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/40 bg-card px-3 py-2 sm:px-4">
+              <p className="text-sm">{t('Sign a decryption permit to read your private clues and previous bid.', '签署解密授权以查看你的私有线索和上一轮出价。')}</p>
+              <Button size="sm" loading={chain.pendingAction === 'revealCusdt'} disabled={chain.busy} onClick={chain.revealCusdt}>
+                {t('Sign permit', '签署授权')}
+              </Button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <h1 className="text-sm font-semibold sm:text-base">{MODE_INFO[tableMode].label}</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-sm font-semibold sm:text-base">{MODE_INFO[tableMode].label}</h1>
+                {chain.activeTables.length > 1 && (
+                  <div className="flex items-center gap-1" role="group" aria-label={t('Switch active table', '切换进行中的牌桌')}>
+                    {chain.activeTables.map((tb) => (
+                      <Button
+                        key={tb.id.toString()}
+                        size="sm"
+                        variant={tb.id === chain.tableId ? 'default' : 'outline'}
+                        className="h-6 px-2 text-xs"
+                        onClick={() => chain.selectTable(tb.id)}
+                      >
+                        #{tb.id.toString()} {MODE_INFO[tb.mode].label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <p className="hidden text-sm leading-snug text-pretty text-muted-foreground sm:block">{status}</p>
             </div>
-            <PlayDialog
-              title={t('Table details', '牌桌详情')}
-              trigger={<Button variant="secondary" className="h-9">{t('Table details', '牌桌详情')}</Button>}
-            >
-              <div className="space-y-3">
-                <p className="text-sm text-pretty text-muted-foreground sm:hidden">{status}</p>
-                <div className="md:hidden"><Seats game={game} compact /></div>
-                {!!game.notes.length && <IntelNotebook notes={game.notes} />}
-                <Reference feePct={rules.feePct} />
-                <nav aria-label={t('Site', '站点导航')} className="flex flex-wrap gap-2 border-t pt-3 sm:hidden">
-                  <Link href="/warehouse" className={buttonVariants({ variant: 'secondary' })}>{t('My Warehouse', '我的仓库')}</Link>
-                  <Link href="/leaderboard" className={buttonVariants({ variant: 'secondary' })}>{t('Leaderboard', '排行榜')}</Link>
-                  <Link href="/docs" className={buttonVariants({ variant: 'secondary' })}>{t('Rules', '规则')}</Link>
-                </nav>
-              </div>
-            </PlayDialog>
+            <div className="flex items-center gap-2">
+              {canAdvance && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-9"
+                  loading={chain.pendingAction === 'advanceRound'}
+                  disabled={chain.busy}
+                  onClick={chain.advanceRound}
+                >
+                  {game.phase === 'resolving' ? t('Finalize round', '提交结算') : t('Close round', '结束本轮')}
+                </Button>
+              )}
+              <PlayDialog
+                title={t('Table details', '牌桌详情')}
+                trigger={<Button variant="secondary" className="h-9">{t('Table details', '牌桌详情')}</Button>}
+              >
+                <div className="space-y-3">
+                  <p className="text-sm text-pretty text-muted-foreground sm:hidden">{status}</p>
+                  <div className="md:hidden"><Seats game={game} compact /></div>
+                  {!!game.notes.length && <IntelNotebook notes={game.notes} />}
+                  <Reference feePct={rules.feePct} />
+                  <nav aria-label={t('Site', '站点导航')} className="flex flex-wrap gap-2 border-t pt-3 sm:hidden">
+                    <Link href="/warehouse" className={buttonVariants({ variant: 'secondary' })}>{t('My Warehouse', '我的仓库')}</Link>
+                    <Link href="/leaderboard" className={buttonVariants({ variant: 'secondary' })}>{t('Leaderboard', '排行榜')}</Link>
+                    <Link href="/docs" className={buttonVariants({ variant: 'secondary' })}>{t('Rules', '规则')}</Link>
+                  </nav>
+                </div>
+              </PlayDialog>
+            </div>
           </div>
           <div className={cn(
             'grid min-h-0 flex-1 gap-2',
@@ -492,7 +578,7 @@ export default function App() {
             bid={chain.bid}
             stage={chain.bidStage}
             error={chain.bidError}
-            busy={chain.busy}
+            busy={chain.busy || chain.wrongNetwork}
             submitting={chain.pendingAction === 'bid'}
           />
         ) : game.phase === 'settled' ? (
@@ -508,10 +594,28 @@ export default function App() {
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <SiteHeader current="play">{chips}</SiteHeader>
       <main key="auction-lobby" className="mx-auto min-h-0 w-full max-w-6xl overflow-y-auto px-4 pb-4">
+        {chain.wrongNetwork && <div className="mb-3"><WrongNetworkBanner /></div>}
         {game ? (
           <div className="grid gap-3">
             <div className="rounded-xl border bg-card p-4 sm:p-5">
-              <p className="text-sm text-primary">{MODE_INFO[tableMode].label}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-primary">{MODE_INFO[tableMode].label}</p>
+                {chain.activeTables.length > 1 && (
+                  <div className="flex items-center gap-1" role="group" aria-label={t('Switch active table', '切换进行中的牌桌')}>
+                    {chain.activeTables.map((tb) => (
+                      <Button
+                        key={tb.id.toString()}
+                        size="sm"
+                        variant={tb.id === chain.tableId ? 'default' : 'outline'}
+                        className="h-7 px-2 text-xs"
+                        onClick={() => chain.selectTable(tb.id)}
+                      >
+                        #{tb.id.toString()} {MODE_INFO[tb.mode].label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <h1 className="mt-1 font-display text-3xl text-balance">{t('Waiting for the table', '等待开局')}</h1>
               <p role="status" className="mt-2 text-pretty text-muted-foreground">{status}</p>
             </div>
@@ -550,14 +654,19 @@ export default function App() {
       </main>
       <footer className="border-t bg-card pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:gap-3 sm:py-3">
-          <p className="min-w-32 flex-1 text-sm text-pretty text-muted-foreground">
-            {game
-              ? t(`Leave before the table fills to recover your ticket and ${STAKE}-chip stake.`, `坐满前离座，门票和 ${STAKE} 筹码押金会退回。`)
-              : t(`A seat uses 1 ticket and locks a ${STAKE}-chip stake.`, `入座消耗 1 张门票，并锁定 ${STAKE} 筹码作为押金。`)}
-          </p>
+          <div className="min-w-32 flex-1 space-y-0.5">
+            <p className="text-sm text-pretty text-muted-foreground">
+              {game
+                ? t(`Leave before the table fills to recover your ticket and ${STAKE}-chip stake.`, `坐满前离座，门票和 ${STAKE} 筹码押金会退回。`)
+                : t(`A seat uses 1 ticket and locks a ${STAKE}-chip stake.`, `入座消耗 1 张门票，并锁定 ${STAKE} 筹码作为押金。`)}
+            </p>
+            <p className="text-xs text-muted-foreground/80">
+              This project is not audited, endorsed or operated by Zama. Use at your own risk.
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {game ? (
-              <Button size="lg" variant="secondary" className="h-10" loading={chain.pendingAction === 'leaveSeat'} disabled={chain.busy} onClick={chain.leaveSeat}>
+              <Button size="lg" variant="secondary" className="h-10" loading={chain.pendingAction === 'leaveSeat'} disabled={chain.busy || chain.wrongNetwork} onClick={chain.leaveSeat}>
                 {t('Leave seat', '离座')}
               </Button>
             ) : !isConnected ? (
@@ -567,11 +676,11 @@ export default function App() {
                 <TicketsDialog chain={chain} />
                 {chain.tickets !== 0 && (
                   needsRelief ? (
-                    <Button size="lg" className="h-10" loading={chain.pendingAction === 'claimRelief'} disabled={chain.busy} onClick={chain.claimRelief}>
-                      {t('Claim 200 relief chips', '领取 200 救济筹码')}
+                    <Button size="lg" className="h-10" loading={chain.pendingAction === 'claimRelief'} disabled={chain.busy || chain.wrongNetwork} onClick={chain.claimRelief}>
+                      {t(`Claim ${STAKE} relief chips`, `领取 ${STAKE} 救济筹码`)}
                     </Button>
                   ) : (
-                    <Button size="lg" className="h-10 px-3" loading={chain.pendingAction === 'join'} disabled={chain.busy || chain.tickets === undefined} onClick={() => chain.join(mode, role, firstPick)}>
+                    <Button size="lg" className="h-10 px-3" loading={chain.pendingAction === 'join'} disabled={chain.busy || chain.wrongNetwork || chain.tickets === undefined} onClick={() => chain.join(mode, role, firstPick)}>
                       {t('Take a seat as', '入座：')} {ROLE_CARDS[role as Exclude<Role, 'none'>].name}
                       <ArrowRight aria-hidden />
                     </Button>

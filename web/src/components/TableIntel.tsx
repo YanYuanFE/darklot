@@ -39,9 +39,9 @@ export function TableIntel({ game, notes }: { game: Game; notes: readonly Note[]
           </span>
         )}
       </div>
-      <div aria-live="polite" aria-atomic="true" className="max-h-28 overflow-y-auto">
+      <div aria-live="polite" aria-atomic="true" className="max-h-36 overflow-y-auto">
         {notes.length > 0 ? (
-          <ul>{notes.map((note) => <IntelLine key={`${note.source}:${note.text}`} note={note} />)}</ul>
+          <ul>{notes.map((note, index) => <IntelLine key={`${note.round}:${note.source}:${note.scout ?? ''}:${note.text}:${index}`} note={note} />)}</ul>
         ) : (
           <p className="border-t py-1.5 text-sm text-muted-foreground">
             {game.intelPending ? t('Reading round intel…', '正在读取情报…') : t('No new intel this round.', '本轮暂无新情报。')}

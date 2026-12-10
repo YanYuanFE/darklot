@@ -13,6 +13,25 @@ const gameContract = { address: DARKLOT, abi } as const
 const LOG_SPAN = 40_000n
 const DONE = 3
 const SLOT_COUNT = BigInt(SLOTS)
+const joinedCache = new Map<string, { lastBlock: bigint; ids: Set<bigint> }>()
+
+async function scanJoinedTables(client: PublicClient, user: Address, blockNumber: bigint): Promise<bigint[]> {
+  const key = `${DARKLOT.toLowerCase()}:${user.toLowerCase()}`
+  const entry = joinedCache.get(key) ?? { lastBlock: DEPLOY_BLOCK - 1n, ids: new Set<bigint>() }
+  joinedCache.set(key, entry)
+  if (blockNumber > entry.lastBlock) {
+    for (let fromBlock = entry.lastBlock + 1n; fromBlock <= blockNumber; fromBlock += LOG_SPAN) {
+      const end = fromBlock + LOG_SPAN - 1n
+      const events = await client.getContractEvents({
+        ...gameContract, eventName: 'Joined', args: { player: user }, strict: true,
+        fromBlock, toBlock: end < blockNumber ? end : blockNumber,
+      })
+      for (const event of events) entry.ids.add(event.args.tableId)
+    }
+    entry.lastBlock = blockNumber
+  }
+  return [...entry.ids].reverse()
+}
 
 export type Collectible = Item & { id: bigint; lotId: bigint; slot: number }
 export type PendingLot = { id: bigint; value: number }
@@ -37,16 +56,7 @@ async function readWarehouse(client: PublicClient, user: Address, minBlock: bigi
   if (!wins.result) return result
 
   // Joined is indexed by player. Check the final seat afterward because leaving can move seat indices.
-  const joined = new Set<bigint>()
-  for (let fromBlock = DEPLOY_BLOCK; fromBlock <= blockNumber; fromBlock += LOG_SPAN) {
-    const end = fromBlock + LOG_SPAN - 1n
-    const events = await client.getContractEvents({
-      ...gameContract, eventName: 'Joined', args: { player: user }, strict: true,
-      fromBlock, toBlock: end < blockNumber ? end : blockNumber,
-    })
-    for (const event of events) joined.add(event.args.tableId)
-  }
-  const ids = [...joined].reverse()
+  const ids = await scanJoinedTables(client, user, blockNumber)
   if (!ids.length) return result
   const tables = await client.multicall({
     allowFailure: false, blockNumber,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight, Coins, Trophy } from 'lucide-react'
-import type { Address } from 'viem'
+import type { Address, PublicClient } from 'viem'
 import { useAccount, usePublicClient } from 'wagmi'
 import { sepolia } from 'wagmi/chains'
 import { abi, DARKLOT, DEPLOY_BLOCK } from '@/chain/darklot.ts'
@@ -13,7 +13,28 @@ import { Link } from '@/components/Link'
 /** Lots a player must have played in the season to be ranked (DESIGN §6.2). */
 const MIN_LOTS = 5
 const LOG_SPAN = 40_000n // blocks per eth_getLogs call; public RPCs cap the range
+const MULTICALL_PLAYERS = 100
 const REFRESH_MS = 30_000
+
+const playerScanCache = { contract: '', lastBlock: DEPLOY_BLOCK - 1n, players: new Set<Address>() }
+
+async function scanAllPlayers(client: PublicClient, blockNumber: bigint): Promise<Address[]> {
+  if (playerScanCache.contract !== DARKLOT) {
+    playerScanCache.contract = DARKLOT
+    playerScanCache.lastBlock = DEPLOY_BLOCK - 1n
+    playerScanCache.players = new Set<Address>()
+  }
+  if (blockNumber > playerScanCache.lastBlock) {
+    const c = { address: DARKLOT, abi } as const
+    for (let from = playerScanCache.lastBlock + 1n; from <= blockNumber; from += LOG_SPAN) {
+      const to = from + LOG_SPAN - 1n < blockNumber ? from + LOG_SPAN - 1n : blockNumber
+      const logs = await client.getContractEvents({ ...c, eventName: 'Joined', fromBlock: from, toBlock: to })
+      for (const l of logs) if (l.args.player) playerScanCache.players.add(l.args.player)
+    }
+    playerScanCache.lastBlock = blockNumber
+  }
+  return [...playerScanCache.players]
+}
 
 type Row = { player: Address; profit: number; lots: number }
 type Board = { season: number; latestSeason: number; pool: bigint; rows: Row[] }
@@ -25,49 +46,54 @@ function useBoard(season: number | undefined) {
   const client = usePublicClient({ chainId: sepolia.id })
   const [board, setBoard] = useState<Board>()
   const [error, setError] = useState<string>()
-  const [tick, setTick] = useState(0)
 
   useEffect(() => {
     if (!client) return
     let live = true
-    ;(async () => {
-      const c = { address: DARKLOT, abi } as const
-      const current = await client.readContract({ ...c, functionName: 'season' })
-      const s = season ?? current
-      // Everyone who ever sat down: the contract keeps no player list, so collect Joined events since deployment.
-      const head = await client.getBlockNumber()
-      const players = new Set<Address>()
-      for (let from = DEPLOY_BLOCK; from <= head; from += LOG_SPAN) {
-        const to = from + LOG_SPAN - 1n < head ? from + LOG_SPAN - 1n : head
-        const logs = await client.getContractEvents({ ...c, eventName: 'Joined', fromBlock: from, toBlock: to })
-        for (const l of logs) players.add(l.args.player!)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const fetchBoard = async () => {
+      try {
+        const c = { address: DARKLOT, abi } as const
+        const blockNumber = await client.getBlockNumber({ cacheTime: 0 })
+        const [current, list] = await Promise.all([
+          client.readContract({ ...c, functionName: 'season', blockNumber }),
+          scanAllPlayers(client, blockNumber),
+        ])
+        const s = season ?? current
+        const pool = await client.readContract({ ...c, functionName: 'seasonPool', args: [s], blockNumber })
+        const stats: bigint[] = []
+        for (let offset = 0; offset < list.length; offset += MULTICALL_PLAYERS) {
+          const chunk = list.slice(offset, offset + MULTICALL_PLAYERS)
+          const res = await client.multicall({
+            allowFailure: false,
+            blockNumber,
+            contracts: chunk.flatMap((p) => [
+              { ...c, functionName: 'seasonProfit', args: [s, p] } as const,
+              { ...c, functionName: 'seasonLots', args: [s, p] } as const,
+            ]),
+          })
+          stats.push(...res.map(BigInt))
+        }
+        const rows = list
+          .map((player, i) => ({ player, profit: Number(stats[2 * i]), lots: Number(stats[2 * i + 1]) }))
+          .filter((r) => r.lots > 0)
+          .sort((a, b) => b.profit - a.profit || b.lots - a.lots)
+        if (live) {
+          setBoard({ season: s, latestSeason: current, pool, rows })
+          setError(undefined)
+        }
+      } catch (e) {
+        if (live) setError((e as Error).message.split('\n')[0]) // UI boundary: shown, retried on refresh
+      } finally {
+        if (live) timer = setTimeout(fetchBoard, REFRESH_MS)
       }
-      const list = [...players]
-      const [pool, stats] = await Promise.all([
-        client.readContract({ ...c, functionName: 'seasonPool', args: [s] }),
-        client.multicall({
-          allowFailure: false,
-          contracts: list.flatMap((p) => [
-            { ...c, functionName: 'seasonProfit', args: [s, p] } as const,
-            { ...c, functionName: 'seasonLots', args: [s, p] } as const,
-          ]),
-        }),
-      ])
-      const rows = list
-        .map((player, i) => ({ player, profit: Number(stats[2 * i]), lots: Number(stats[2 * i + 1]) }))
-        .filter((r) => r.lots > 0)
-        .sort((a, b) => b.profit - a.profit || b.lots - a.lots)
-      if (live) {
-        setBoard({ season: s, latestSeason: current, pool, rows })
-        setError(undefined)
-      }
-    })().catch((e: Error) => live && setError(e.message.split('\n')[0])) // UI boundary: shown, retried on refresh
-    const timer = setTimeout(() => setTick((n) => n + 1), REFRESH_MS)
+    }
+    void fetchBoard()
     return () => {
       live = false
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
     }
-  }, [client, season, tick])
+  }, [client, season])
 
   return { board, error }
 }

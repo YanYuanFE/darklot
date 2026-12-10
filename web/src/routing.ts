@@ -32,8 +32,9 @@ export function usePathname() {
 }
 
 export function navigate(href: string) {
-  if (href === location.href) return
-  history.pushState(null, '', href)
+  const target = new URL(href, location.href)
+  if (target.href === location.href) return
+  history.pushState(null, '', target.pathname + target.search + target.hash)
   window.scrollTo(0, 0)
   navigation.dispatchEvent(new Event('change'))
 }

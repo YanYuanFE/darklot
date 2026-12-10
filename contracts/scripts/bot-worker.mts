@@ -22,12 +22,14 @@ const DEFAULT_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
 const RESTOCK = 10;
 const TICKET_PRICE = 1_000_000n;
 const RECENT = 10;
+const INITIAL_LOOKBACK = 50;
+const MAX_PUBLIC_CACHE = 512;
 const PURCHASE_LOOKBACK = 4_000;
 const TX_TIMEOUT = 60_000;
 const JOIN_GAS_CAP = 16_777_216n;
 
-const [BIDDING, RESOLVING] = [1n, 2n];
-const BOTS_MODE = 0;
+const [BIDDING, RESOLVING, DONE] = [1n, 2n, 3n];
+const [BOTS_MODE, PVP_MODE] = [0, 1];
 const [EYE, COUNTER, SCAVENGER, RUNNER, OWL, APPRAISER] = [0, 1, 2, 3, 4, 5];
 const ZERO = ethers.ZeroHash;
 const BOT_PERSONAS: Persona[] = [PERSONAS.nit, PERSONAS.balanced, PERSONAS.maniac];
@@ -55,14 +57,24 @@ export async function createBot({
   if ((await provider.getNetwork()).chainId !== 11155111n) throw new Error("Bot RPC must connect to Sepolia.");
 
   const game = new ethers.Contract(GAME, abi, provider);
-  const [bidCap, feePct] = (await Promise.all([game.BID_CAP(), game.FEE_PCT()])).map(Number);
+  const [bidCap, feePct, stake, reliefCooldown, cusdtAddress] = await Promise.all([
+    game.BID_CAP().then(Number),
+    game.FEE_PCT().then(Number),
+    game.STAKE() as Promise<bigint>,
+    game.RELIEF_COOLDOWN() as Promise<bigint>,
+    (game.cusdt() as Promise<string>).catch(() => CUSDT),
+  ]);
   const scoutView = new ethers.Contract(GAME, ["function seatScouts(uint256,uint8) view returns (uint8[3])"], provider);
   const scoutTools = await scoutView.seatScouts(0, 0).then(() => true, (error: unknown) => {
     if (ethers.isError(error, "CALL_EXCEPTION")) return false; // earlier Sepolia deployment
     throw error;
   });
+  const inventorySupported = await game.lotItemsClaimed(0).then(() => true, (error: unknown) => {
+    if (ethers.isError(error, "CALL_EXCEPTION")) return false;
+    throw error;
+  });
   const token = new ethers.Contract(
-    CUSDT,
+    cusdtAddress,
     ["function confidentialTransferAndCall(address to, bytes32 amount, bytes proof, bytes data) returns (bytes32)"],
     provider,
   );
@@ -114,6 +126,10 @@ export async function createBot({
     if (!publicCache.has(h)) {
       const res = await fhe.publicDecrypt([h]);
       publicCache.set(h, res.clearValues[h as `0x${string}`] as bigint | boolean);
+      if (publicCache.size > MAX_PUBLIC_CACHE) {
+        const oldest = publicCache.keys().next().value;
+        if (oldest !== undefined) publicCache.delete(oldest);
+      }
     }
     return publicCache.get(h)!;
   }
@@ -223,14 +239,42 @@ export async function createBot({
   // ---------------------------------------------------------------- loop
 
   /** Derive each transaction from current chain state and wait for its receipt before reusing the signer. */
-  async function send(w: ethers.Wallet, method: string, args: readonly unknown[], gasLimit?: bigint) {
+  async function sendContract(
+    w: ethers.Wallet,
+    contract: ethers.Contract,
+    method: string,
+    args: readonly unknown[],
+    gasLimit?: bigint,
+  ) {
     if (await hasPendingTransaction(w)) throw new Error("Wallet already has a pending transaction.");
-    const c = game.connect(w) as ethers.Contract;
+    const c = contract.connect(w) as ethers.Contract;
     if (gasLimit === undefined) {
       const gas: bigint = await c[method].estimateGas(...args);
-      gasLimit = (gas * 13n) / 10n;
+      const buffered = (gas * 13n) / 10n;
+      gasLimit = buffered > JOIN_GAS_CAP ? JOIN_GAS_CAP : buffered;
     }
     return (await c[method](...args, { gasLimit })).wait(1, TX_TIMEOUT);
+  }
+
+  function send(w: ethers.Wallet, method: string, args: readonly unknown[], gasLimit?: bigint) {
+    return sendContract(w, game, method, args, gasLimit);
+  }
+
+  let operatorCursor = 0;
+  async function pickOperator(): Promise<ethers.Wallet> {
+    let fallback: ethers.Wallet | undefined;
+    for (let offset = 0; offset < wallets.length; offset++) {
+      const idx = (operatorCursor + offset) % wallets.length;
+      const w = wallets[idx];
+      if (await hasPendingTransaction(w)) continue;
+      const balance = await provider.getBalance(w.address);
+      if (balance > 0n) {
+        operatorCursor = (idx + 1) % wallets.length;
+        return w;
+      }
+      fallback ??= w;
+    }
+    return fallback ?? wallets[0];
   }
 
   async function confirmPurchase(w: ethers.Wallet, id: bigint, handle: string) {
@@ -251,12 +295,10 @@ export async function createBot({
     }
 
     // Request the proof first so a relayer outage does not spend gas on repeated faucet calls.
-    const enc = await fhe.createEncryptedInput(CUSDT, w.address).add64(BigInt(RESTOCK) * TICKET_PRICE).encrypt();
-    await (await (faucet.connect(w) as ethers.Contract).drip()).wait(1, TX_TIMEOUT);
+    const enc = await fhe.createEncryptedInput(cusdtAddress, w.address).add64(BigInt(RESTOCK) * TICKET_PRICE).encrypt();
+    await sendContract(w, faucet, "drip", []);
     const data = ethers.AbiCoder.defaultAbiCoder().encode(["uint32"], [RESTOCK]);
-    const receipt = await (
-      await (token.connect(w) as ethers.Contract).confidentialTransferAndCall(GAME, enc.handles[0], enc.inputProof, data)
-    ).wait(1, TX_TIMEOUT);
+    const receipt = await sendContract(w, token, "confidentialTransferAndCall", [GAME, enc.handles[0], enc.inputProof, data]);
     const ordered = receipt.logs
       .filter((l: ethers.Log) => l.address.toLowerCase() === GAME.toLowerCase())
       .map((l: ethers.Log) => game.interface.parseLog(l))
@@ -282,18 +324,20 @@ export async function createBot({
     return pending > latest;
   }
 
-  async function eligible(w: ethers.Wallet, blockNumber: number) {
+  async function eligible(w: ethers.Wallet, block: ethers.Block) {
     try {
-      const [registered, balance, tickets, pending] = await Promise.all([
+      const [registered, balance, tickets, lastRelief, pending] = await Promise.all([
         game.registered(w.address), game.balanceOf(w.address), game.tickets(w.address),
+        game.lastRelief(w.address) as Promise<bigint>,
         hasPendingTransaction(w),
       ]);
       if (pending) return false;
-      if (registered && balance < 400n) {
+      if (registered && balance < stake) {
+        if (BigInt(block.timestamp) < lastRelief + reliefCooldown) return false;
         await send(w, "claimRelief", []);
-        if ((await game.balanceOf(w.address)) < 400n) return false;
+        if ((await game.balanceOf(w.address)) < stake) return false;
       }
-      if (tickets === 0n) await restock(w, blockNumber);
+      if (tickets === 0n) await restock(w, block.number);
       return (await game.tickets(w.address)) > 0n;
     } catch (error) {
       logFailure(`bot ${w.address} could not prepare for seating`, error);
@@ -317,7 +361,7 @@ export async function createBot({
     const taken = new Set(seats.map((seat) => seat.player.toLowerCase()));
     const available = wallets.filter((wallet) => !taken.has(wallet.address.toLowerCase()));
     const free = 4 - Number(seated);
-    const checked = await Promise.all(available.map(async (wallet) => ({ wallet, ready: await eligible(wallet, block.number) })));
+    const checked = await Promise.all(available.map(async (wallet) => ({ wallet, ready: await eligible(wallet, block) })));
     const ready = checked.filter(({ ready }) => ready).slice(0, free);
 
     // join uses the currently open table. Recheck before each transaction so a completed table does not
@@ -325,11 +369,13 @@ export async function createBot({
     for (const { wallet } of ready) {
       if (!canStart()) break;
       const current: bigint = await game.openTable(BOTS_MODE);
-      if (current !== id || (await game.tableInfo(id)).seated === 0n) break;
+      const currentSeated = (await game.tableInfo(id)).seated;
+      if (current !== id || currentSeated === 0n) break;
       const role = Math.floor(Math.random() * ROLES.length);
       const scout = scoutId(scoutTools ? botScout(1, ROLES[role]) : undefined);
       try {
-        await send(wallet, "join", [BOTS_MODE, role, scout, 0, ZERO, "0x"], JOIN_GAS_CAP);
+        // Reserve the 16.77M EIP-7825 cap only when this join can land as the 4th (sealing) seat.
+        await send(wallet, "join", [BOTS_MODE, role, scout, 0, ZERO, "0x"], currentSeated >= 2n ? JOIN_GAS_CAP : undefined);
         log(`bot ${wallet.address} joined human-vs-bot table ${id}`);
       } catch (error) {
         logFailure(`table ${id} bot join failed`, error);
@@ -343,7 +389,7 @@ export async function createBot({
       const seats = await Promise.all(Array.from({ length: 4 }, (_, index) => game.seatInfo(id, index)));
       const pending = seats.flatMap((seat, index) => {
         if (seat.bidThisRound || now >= deadline) return [];
-        const wallet = wallets.find((w) => w.address === seat.player);
+        const wallet = wallets.find((w) => w.address.toLowerCase() === seat.player.toLowerCase());
         if (!wallet) return [];
         return [{ wallet, index, role: Number(seat.role) }];
       });
@@ -358,23 +404,72 @@ export async function createBot({
       }
       const bidCount = seats.filter((seat) => seat.bidThisRound).length + submitted.filter((result) => result.status === "fulfilled").length;
       if (bidCount === 4 || now >= deadline) {
-        await send(wallets[0], "closeRound", [id]);
+        const op = await pickOperator();
+        await send(op, "closeRound", [id]);
         log(`table ${id} r${round} closed`);
       }
     } else if (phase === RESOLVING) {
       const res = await fhe.publicDecrypt(await game.roundHandles(id));
-      await send(wallets[0], "finalizeRound", [id, res.abiEncodedClearValues, res.decryptionProof]);
+      const op = await pickOperator();
+      await send(op, "finalizeRound", [id, res.abiEncodedClearValues, res.decryptionProof]);
       log(`table ${id} r${round} finalized`);
     }
   }
 
+  /** Claims and sells collectibles for bot-won lots so bot chip balances recycle instead of bleeding out. */
+  async function liquidateBotLot(id: bigint, winnerSeat: number): Promise<boolean> {
+    const winnerAddr = (await game.seatInfo(id, winnerSeat)).player as string;
+    const w = wallets.find((wallet) => wallet.address.toLowerCase() === winnerAddr.toLowerCase());
+    if (!w) return true;
+    const claimed: boolean = await game.lotItemsClaimed(id);
+    if (!claimed) {
+      const handles: string[] = await game.lotItemHandles(id);
+      const res = await fhe.publicDecrypt(handles);
+      await send(w, "claimLotItems", [id, res.abiEncodedClearValues, res.decryptionProof]);
+    }
+    const itemIds = Array.from({ length: 8 }, (_, slot) => id * 8n + BigInt(slot));
+    const items = await Promise.all(itemIds.map((itemId) => game.collectibles(itemId)));
+    const owned = itemIds.filter((_, index) => (items[index].owner as string).toLowerCase() === w.address.toLowerCase());
+    if (owned.length) {
+      await send(w, "sellItems", [owned]);
+      log(`table ${id} bot liquidated ${owned.length} won collectibles`);
+    }
+    return true;
+  }
+
+  const trackedTables = new Set<bigint>();
+  let initialized = false;
+
   async function tick(canStart = () => true) {
     const block = await provider.getBlock("latest");
     if (!block) throw new Error("Sepolia did not return a latest block.");
-    const count: bigint = await game.tableCount();
-    const first = count > BigInt(RECENT) ? count - BigInt(RECENT) : 0n;
-    const ids = Array.from({ length: Number(count - first) }, (_, index) => first + BigInt(index));
+    const [count, openBots, openPvp]: [bigint, bigint, bigint] = await Promise.all([
+      game.tableCount(),
+      game.openTable(BOTS_MODE),
+      game.openTable(PVP_MODE),
+    ]);
+    const lookback = BigInt(initialized ? RECENT : INITIAL_LOOKBACK);
+    initialized = true;
+    const first = count > lookback ? count - lookback : 0n;
+    for (let id = first; id < count; id++) trackedTables.add(id);
+    trackedTables.add(openBots);
+    trackedTables.add(openPvp);
+
+    const ids = [...trackedTables].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const tables = await Promise.all(ids.map(async (id) => ({ id, info: await game.tableInfo(id) })));
+    for (const { id, info } of tables) {
+      if (info.phase !== DONE || id === openBots || id === openPvp) continue;
+      if (inventorySupported && info.sold) {
+        if (!canStart()) continue;
+        try {
+          if (!(await liquidateBotLot(id, Number(info.winner)))) continue;
+        } catch (error) {
+          logFailure(`table ${id} bot liquidation failed`, error);
+          continue;
+        }
+      }
+      trackedTables.delete(id);
+    }
     const active = tables.filter(({ info }) => info.phase === BIDDING || info.phase === RESOLVING);
     const live = new Set(active.map(({ id }) => id.toString()));
     for (const key of plays.keys()) if (!live.has(key.split(":")[0])) plays.delete(key);

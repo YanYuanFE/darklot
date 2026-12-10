@@ -7,8 +7,8 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
 
 /// @title DarkLot
-/// @notice Sealed-bid auction for an encrypted lot of 8 items, played for chips. Seats cost a cUSDT ticket that funds the
-/// season pool. Rules: DESIGN.md v0.2.
+/// @notice Sealed-bid auction for an encrypted lot of 8 items, played for chips.
+/// Seats cost a cUSDT ticket that funds the season pool. Rules: DESIGN.md v0.2.
 contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     // ---------------------------------------------------------------- constants
 
@@ -21,20 +21,20 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     uint64 public constant FEE_PCT = 0; // Published for clients that also support earlier deployments.
     uint16 public constant BID_CAP = uint16(STAKE);
     uint64 public constant GRANT = 10_000;
-    uint64 public constant RELIEF = 200;
+    uint64 public constant RELIEF = STAKE;
     uint64 public constant RELIEF_COOLDOWN = 1 days;
     uint64 public constant BID_WINDOW = 120;
     uint8 public constant SAMPLE_VOUCHER_RECIPE = 1;
 
     // Role ids follow web/src/game/engine.ts ROLES order.
-    uint8 public constant EYE = 0;
-    uint8 public constant COUNTER = 1;
-    uint8 public constant SCAVENGER = 2;
-    uint8 public constant RUNNER = 3;
-    uint8 public constant OWL = 4;
-    uint8 public constant APPRAISER = 5;
-    uint8 public constant INFORMANT = 6;
-    uint8 public constant ROLE_COUNT = 7;
+    uint8 private constant EYE = 0;
+    uint8 private constant COUNTER = 1;
+    uint8 private constant SCAVENGER = 2;
+    uint8 private constant RUNNER = 3;
+    uint8 private constant OWL = 4;
+    uint8 private constant APPRAISER = 5;
+    uint8 private constant INFORMANT = 6;
+    uint8 private constant ROLE_COUNT = 7;
 
     enum Phase {
         Seating,
@@ -86,6 +86,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         uint8 runnerStart; // Runner sees slots runnerStart + 0..3 (mod 8)
         uint8 clue1; // tier revealed after round 1
         uint8 clue2; // full item revealed after round 2
+        bytes32 scoutSeed; // fixed at seal so closeRound cannot pick prevrandao for scouts
     }
 
     struct Table {
@@ -94,19 +95,18 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         uint8 round;
         uint8 seated;
         uint8 nBids; // bids submitted this round
+        uint8 winner;
+        bool sold;
+        uint16 price;
+        uint16 value;
+        uint64 deadline;
         uint8[4] order; // seats in submission order this round
         uint8[4] prevOrder; // last round's processing order, earliest first
-        uint64 deadline;
         // round result, publicly decryptable once the round is closed
         euint8 leaderH;
         ebool soldH;
         euint16 priceH;
         euint16 valueH;
-        // final result
-        uint8 winner;
-        bool sold;
-        uint16 price;
-        uint16 value;
     }
 
     struct RevealedItem {
@@ -141,6 +141,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         uint32 count;
         ebool paid;
         bool confirmed;
+        uint32 season;
     }
 
     address public immutable owner;
@@ -226,7 +227,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         FHE.allowThis(paid);
         FHE.allowTransient(paid, msg.sender);
         FHE.makePubliclyDecryptable(paid);
-        purchases.push(Purchase(from, count, paid, false));
+        purchases.push(Purchase(from, count, paid, false, season));
         emit TicketsOrdered(purchases.length - 1, from, count);
         return paid;
     }
@@ -247,7 +248,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
             uint256 cut = (total * PLATFORM_PCT) / 100;
             revenue += total;
             platformFunds += cut;
-            seasonPool[season] += total - cut;
+            seasonPool[o.season] += total - cut;
         }
         emit TicketsConfirmed(id, o.buyer, o.count, paid);
     }
@@ -624,7 +625,9 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         FHE.makePubliclyDecryptable(lot.scrapCount);
 
         // Slot picks only choose which handles to reveal; nobody knows the contents, so plain randomness is enough.
-        uint256 r = uint256(keccak256(abi.encode(block.prevrandao, id, address(this))));
+        bytes32 seed = keccak256(abi.encode(block.prevrandao, id, address(this)));
+        uint256 r = uint256(seed);
+        lot.scoutSeed = seed;
         lot.runnerStart = uint8(r % SLOTS);
         lot.clue1 = uint8((r >> 8) % SLOTS);
         lot.clue2 = uint8((lot.clue1 + 1 + ((r >> 16) % (SLOTS - 1))) % SLOTS);
@@ -643,7 +646,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         euint8 b = FHE.asEuint8(r);
         ebool isRarePlus = FHE.ge(b, 192); // tier nibble >= 12
         ebool fake = FHE.and(isRarePlus, FHE.lt(r, 16384));
-        (euint8 value, euint8 lowItem, euint8 tier) = _item(b, isRarePlus, fake, a);
+        (euint8 value, euint8 lowItem, euint8 tier) = _item(b, isRarePlus, fake, i == 0, a);
 
         lot.items[i] = value;
         lot.tiers[i] = tier;
@@ -652,11 +655,19 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         FHE.allowThis(tier);
         FHE.allowThis(fake);
 
-        a.sum = FHE.add(a.sum, FHE.asEuint16(value));
-        a.rarePlus = FHE.add(a.rarePlus, FHE.asEuint8(isRarePlus));
-        if (a.eye) a.top = FHE.max(a.top, tier);
-        if (a.scav) a.low = FHE.add(a.low, FHE.asEuint16(FHE.select(isRarePlus, FHE.asEuint8(0), lowItem)));
-        if (a.appr) a.fakeN = FHE.add(a.fakeN, FHE.asEuint8(fake));
+        euint16 val16 = FHE.asEuint16(value);
+        euint8 rp = FHE.asEuint8(isRarePlus);
+        a.sum = i == 0 ? val16 : FHE.add(a.sum, val16);
+        a.rarePlus = i == 0 ? rp : FHE.add(a.rarePlus, rp);
+        if (a.eye) a.top = i == 0 ? tier : FHE.max(a.top, tier);
+        if (a.scav) {
+            euint16 low16 = FHE.asEuint16(FHE.select(isRarePlus, FHE.asEuint8(0), lowItem));
+            a.low = i == 0 ? low16 : FHE.add(a.low, low16);
+        }
+        if (a.appr) {
+            euint8 fk = FHE.asEuint8(fake);
+            a.fakeN = i == 0 ? fk : FHE.add(a.fakeN, fk);
+        }
     }
 
     /// @dev Value and visible tier from the low byte b: tier = high nibble (8/4/3/1 of 16), spread n = low nibble.
@@ -664,22 +675,25 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
         euint8 b,
         ebool isRarePlus,
         ebool fake,
+        bool first,
         Acc memory a
     ) private returns (euint8 value, euint8 lowItem, euint8 tier) {
-        euint8 n = FHE.and(b, 15);
-        euint8 h = FHE.shr(n, 1);
         ebool isCommonPlus = FHE.ge(b, 128); // >= 8
         ebool isRelic = FHE.ge(b, 240); // == 15
-        euint8 high = FHE.select(
-            fake,
-            FHE.select(isRelic, FHE.add(n, 20), FHE.add(h, 6)),
-            FHE.select(isRelic, FHE.add(FHE.shl(n, 2), 100), FHE.add(FHE.shl(n, 1), 30))
-        );
-        lowItem = FHE.select(isCommonPlus, FHE.add(n, 10), FHE.add(h, 1));
-        value = FHE.select(isRarePlus, high, lowItem);
+        {
+            euint8 n = FHE.and(b, 15);
+            euint8 h = FHE.shr(n, 1);
+            euint8 high = FHE.select(
+                fake,
+                FHE.select(isRelic, FHE.add(n, 20), FHE.add(h, 6)),
+                FHE.select(isRelic, FHE.add(FHE.shl(n, 2), 100), FHE.add(FHE.shl(n, 1), 30))
+            );
+            lowItem = FHE.select(isCommonPlus, FHE.add(n, 10), FHE.add(h, 1));
+            value = FHE.select(isRarePlus, high, lowItem);
+        }
         euint8 cp = FHE.asEuint8(isCommonPlus);
         tier = FHE.add(FHE.add(cp, FHE.asEuint8(isRarePlus)), FHE.asEuint8(isRelic));
-        a.commonPlus = FHE.add(a.commonPlus, cp);
+        a.commonPlus = first ? cp : FHE.add(a.commonPlus, cp);
     }
 
     function _openingIntel(Lot storage lot, Seat storage seat) private {
@@ -720,6 +734,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
     /// @dev Every seat gets one, the leader included: the leader is only known in ciphertext here.
     /// Informant: buckets <50 / 50-75 / 75-90 / >=90% of the top bid; others: >=75% or not. Bids <= 400, so x10 fits.
     function _feedback(Seat[4] storage seats, uint8 round, euint16 top) private {
+        ebool hasTop = FHE.gt(top, 0);
         euint16 top3 = FHE.mul(top, 3);
         euint16 top9 = _hasRole(seats, INFORMANT) ? FHE.mul(top, 9) : top;
         for (uint8 s = 0; s < SEATS; s++) {
@@ -732,6 +747,7 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
                     FHE.asEuint8(FHE.ge(FHE.mul(b, 10), top9))
                 );
             }
+            fb = FHE.select(hasTop, fb, FHE.asEuint8(0));
             seat.feedback[round - 1] = fb;
             FHE.allowThis(fb);
             FHE.allow(fb, seat.player);
@@ -795,10 +811,11 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
             uint8 reveal = uint8(kind) << 6;
             if (kind == Scout.Appraise) {
                 if (!FHE.isInitialized(lot.rareValue)) {
-                    euint16 subtotal = FHE.asEuint16(0);
+                    euint16 subtotal;
                     for (uint8 i = 0; i < SLOTS; i++) {
-                        euint8 value = FHE.select(FHE.eq(lot.tiers[i], 2), lot.items[i], FHE.asEuint8(0));
-                        subtotal = FHE.add(subtotal, FHE.asEuint16(value));
+                        euint8 rareItem = FHE.select(FHE.eq(lot.tiers[i], 2), lot.items[i], FHE.asEuint8(0));
+                        euint16 value = FHE.asEuint16(rareItem);
+                        subtotal = i == 0 ? value : FHE.add(subtotal, value);
                     }
                     lot.rareValue = subtotal;
                     FHE.allowThis(subtotal);
@@ -806,7 +823,8 @@ contract DarkLot is ZamaEthereumConfig, IERC7984Receiver {
                 seat.scoutResult[round - 1] = lot.rareValue;
                 FHE.allow(lot.rareValue, p);
             } else {
-                uint256 r = uint256(keccak256(abi.encode(block.prevrandao, id, round, p, address(this))));
+                // Derived from the seal-time seed plus the sealed round-leader handle, never closeRound's prevrandao.
+                uint256 r = uint256(keccak256(abi.encode(lot.scoutSeed, round, p, FHE.toBytes32(_tables[id].leaderH))));
                 uint8 first = seat.sampleVoucherPending ? _repeatSampleSlot(seat, round, r) : uint8(r % SLOTS);
                 reveal |= first;
                 FHE.allow(lot.tiers[first], p);

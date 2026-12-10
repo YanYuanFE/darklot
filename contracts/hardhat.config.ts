@@ -10,7 +10,6 @@ import { vars } from "hardhat/config";
 import "solidity-coverage";
 
 import "./tasks/accounts";
-import "./tasks/FHECounter";
 
 // Run 'npx hardhat vars setup' to see the list of variables that need to be set
 
@@ -74,7 +73,7 @@ const config: HardhatUserConfig = {
       // https://hardhat.org/hardhat-network/#solidity-optimizer-support
       optimizer: {
         enabled: true,
-        runs: 50, // Keep DarkLot's runtime below the contract size limit.
+        runs: 20, // Keep DarkLot's runtime comfortably below the 24 KiB EIP-170 limit.
       },
       evmVersion: "cancun",
     },

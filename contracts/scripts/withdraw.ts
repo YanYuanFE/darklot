@@ -10,7 +10,9 @@ async function main() {
   const amount = ethers.parseUnits(process.env.AMOUNT, 6);
   const receipt = await (await game.withdraw(to, amount)).wait();
   const left = (await game.revenue()) - (await game.withdrawn());
-  console.log(`withdrew ${process.env.AMOUNT} cUSDT to ${to} in ${receipt!.hash}; ${ethers.formatUnits(left, 6)} cUSDT left`);
+  console.log(
+    `withdrew ${process.env.AMOUNT} cUSDT to ${to} in ${receipt!.hash}; ${ethers.formatUnits(left, 6)} cUSDT left`,
+  );
 }
 
 main().catch((e) => {

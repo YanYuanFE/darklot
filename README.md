@@ -1,54 +1,69 @@
 # DarkLot
 
-Confidential blind-lot auction game on the Zama Protocol (FHEVM), built for Zama Developer Program Mainnet Season 5.
+Confidential blind-lot auction game built on the Zama Protocol (FHEVM) for **Zama Developer Program Mainnet Season 5 — Confidential Gaming**.
 
-Four bidders compete for a lot whose contents are generated onchain and stay encrypted. Scouting abilities reveal partial facts about the lot to one player only. Bids are sealed and played for chips; every seat costs a 1 cUSDT ticket (ERC-7984 confidential token) that funds the season prize pool. The lot is opened only after the hammer falls.
+> **Disclaimer:** This project is not audited, endorsed or operated by Zama. Use at your own risk.
+
+Four bidders compete over up to three sealed-bid rounds for a dockside lot of eight encrypted crates. Contents, forgeries, and a hidden reserve (80% of true lot value) are generated onchain using FHE randomness. Each player chooses one of seven roles with private opening/per-round clues and queues private scouting tools (`Appraise`, `Sample`, `Glimpse`). Only after the hammer falls do the crates open, allowing the winner to claim all eight verified collectibles in **My Warehouse** to keep, sell for chips, or redeem three genuine Rare items for a repeat `Sample` voucher.
+
+## How FHE Is Used
+
+| Data | Visibility | Onchain Enforcement |
+|---|---|---|
+| 8 crates (visible tier, true value, forgery bit) | Hidden until lot opens | Generated via `FHE.randEuint16()` on the 4th `join`; revealed publicly only in `_settle` |
+| Hidden reserve (`min(80% of total, 400)`) | Hidden until lot opens | Computed and checked in ciphertext inside `closeRound` |
+| Role intel, scouting results & bid feedback | Seat owner only | Authorized via `FHE.allow(handle, player)` and decrypted client-side with an EIP-712 permit |
+| Sealed bids | Bidder only (losing bids never open) | Submitted as `externalEuint16`, clamped and ranked in ciphertext; only the winning price is decrypted |
+| Season tickets (1 cUSDT each) | Encrypted transfer amount | Paid via ERC-7984 `confidentialTransferAndCall` on Sepolia cUSDT; confirmed with `FHE.checkSignatures` |
+
+## Sepolia Contracts
+
+Current addresses are exported in [`web/src/chain/darklot.ts`](web/src/chain/darklot.ts) (generated from `contracts/deployments/sepolia/` via `npm run abi`):
+
+- **DarkLot**: [`0x0942051a37e1A6CfbED61b69BAD9Fb6AD78E3bDB`](https://sepolia.etherscan.io/address/0x0942051a37e1A6CfbED61b69BAD9Fb6AD78E3bDB)
+- **Sepolia cUSDT (ERC-7984)**: [`0x4E7B06D78965594eB5EF5414c357ca21E1554491`](https://sepolia.etherscan.io/address/0x4E7B06D78965594eB5EF5414c357ca21E1554491)
+- **CUSDTFaucet (testnet helper)**: [`0x4eD0563C8b9d17ad6aA0C2A701353B5174A5CcB7`](https://sepolia.etherscan.io/address/0x4eD0563C8b9d17ad6aA0C2A701353B5174A5CcB7)
 
 ## Layout
 
-- `contracts/` — Hardhat workspace (Zama FHEVM template)
-- `web/` — frontend (Vite + React): home `/`, rules `/docs`, table `/play`, warehouse `/warehouse`, and ranking `/leaderboard`. Both the bot and player-only tables run on Sepolia.
+- `contracts/` — Hardhat + FHEVM smart contracts (`DarkLot.sol`, `CUSDTFaucet.sol`, tests, Sepolia deploy & bot worker)
+- `web/` — Vite + React + RainbowKit + wagmi + `@zama-fhe/relayer-sdk/web` frontend (lobby, table, My Warehouse, leaderboard, docs)
+- `deploy/` — Docker / Dokploy compose setup for the Sepolia bot worker
 
-## Develop
+## Local Development
+
+### Contracts
 
 ```bash
 cd contracts
 npm install
 npx hardhat test
+npm run lint
 ```
+
+Deploy to Sepolia and refresh the frontend ABI & addresses:
+
+```bash
+cd contracts
+npx hardhat deploy --network sepolia --reset
+cd ../web
+npm run abi
+```
+
+### Frontend
 
 ```bash
 cd web
 npm install
 echo 'VITE_WC_PROJECT_ID=<WalletConnect project id from cloud.reown.com>' > .env.local
-npm run dev        # npm run abi after a redeploy refreshes src/chain/darklot.ts
+npm run dev
 ```
 
-When serving `web/dist` on a static host, configure an SPA fallback to `index.html` so routes such as `/docs/roles` can load directly.
+### Sepolia Bot Worker
 
-Sepolia tables use the standalone bot in `contracts/scripts/bot.ts`. It fills empty seats on bot tables and advances rounds for both modes. The browser and the worker read the same Sepolia contract.
+Versus-bots tables and automated round progression (`closeRound` / `finalizeRound`) are driven by `contracts/scripts/bot.ts` (see [`deploy/dokploy.compose.yml`](deploy/dokploy.compose.yml) for production deployment):
 
-## Frontend on Vercel
-
-Connect `YanYuanFE/darklot` to Vercel with **`web`** as the Root Directory and **`main`** as the Production Branch. Browser wallets work by default. To enable WalletConnect QR codes, set `VITE_WC_PROJECT_ID` in the project's environment. `web/vercel.json` builds the Vite app and rewrites deep links such as `/docs/roles` to the SPA.
-
-## Bot on Dokploy
-
-In the Dokploy Compose service, select GitHub as the source, `YanYuanFE/darklot` as the repository, `main` as the branch, and `./deploy/dokploy.compose.yml` as the Compose Path. Enable Autodeploy with the On Push trigger. Dokploy builds the bot image on the VPS from `deploy/bot.Dockerfile`.
-
-The Compose service mounts a dedicated English BIP-39 recovery phrase from `/etc/dokploy/darklot-bot/wallet.mnemonic` on the VPS. Store the phrase as a single line in a file readable by the container's `node` user (UID 1000). The worker derives three wallets at `m/44'/60'/0'/0/0` through `m/44'/60'/0'/0/2`.
-
-Optional Dokploy settings:
-
-| Setting | Purpose |
-| --- | --- |
-| `DARKLOT_BOT_MNEMONIC_PATH` | Absolute path to the mnemonic file on the VPS. |
-| `RPC_URL` | Optional Sepolia RPC for the worker. Defaults to publicnode. |
-| `GAME` | Optional contract override. Deploy the frontend with matching contract addresses when using an override. |
-| `DARKLOT_BOT_IMAGE` | Optional image tag. Defaults to `darklot-bot:local`. |
-
-The worker runs continuously and polls Sepolia every five seconds by default. Use one runner per bot wallet set, and stop the old runner before switching to the Dokploy service. Check the Dokploy logs for `DarkLot bot started`, then open a human-vs-bot table to verify seating.
-
-Each bot wallet needs Sepolia ETH for gas. On the VPS, run `docker compose -f deploy/dokploy.compose.yml run --rm bot node contracts/scripts/bot.ts --addresses` from the repository root to list the public addresses for funding.
-
-From `contracts/`, run `node --env-file=.env scripts/bot.ts` with Node.js 22 or later to start the worker locally. The local runner accepts `BOT_MNEMONIC`, `BOT_MNEMONIC_FILE`, `BOT_PRIVATE_KEYS` (a JSON array), or `BOT_KEYS` (the path to a JSON file containing the array). Append `--addresses` to list public addresses.
+```bash
+cd contracts
+BOT_MNEMONIC="<your sepolia bot mnemonic>" node scripts/bot.ts
+```

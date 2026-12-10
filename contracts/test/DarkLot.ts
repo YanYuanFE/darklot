@@ -216,11 +216,16 @@ describe("DarkLot", function () {
 
     it("only the owner starts a new season, which keeps scores apart", async function () {
       await expect(game.connect(p[1]).newSeason()).to.be.revertedWithCustomError(game, "NotOwner");
+      // An order placed in season 1 still funds season 1 even if confirmed after season 2 starts.
+      const s1Order = await orderTickets(p[0], 1);
       await expect(game.newSeason()).to.emit(game, "SeasonStarted").withArgs(2);
       expect(await game.season()).to.eq(2n);
+      await confirmTickets(s1Order);
+      expect(await game.seasonPool(1)).to.eq(BigInt(((8 * 3 + 1) * PRICE * 90) / 100));
+      expect(await game.seasonPool(2)).to.eq(0n);
+
       await buyTickets(p[0], 1);
       expect(await game.seasonPool(2)).to.eq(BigInt((PRICE * 90) / 100));
-      expect(await game.seasonPool(1)).to.eq(BigInt((8 * 3 * PRICE * 90) / 100));
     });
   });
 
@@ -246,16 +251,17 @@ describe("DarkLot", function () {
       await expect(game.connect(p[0]).claimRelief()).to.be.revertedWithCustomError(game, "ReliefNotAllowed"); // unregistered
       await (await join(p[0], COUNTER)).wait();
       await expect(game.connect(p[0]).claimRelief()).to.be.revertedWithCustomError(game, "ReliefNotAllowed");
-      await (await fixture.setChipBalance(p[0].address, 200)).wait();
+      await (await fixture.setChipBalance(p[0].address, 100)).wait();
       await expect(join(p[0], COUNTER, NONE, PVP)).to.be.revertedWithCustomError(game, "InsufficientChips");
 
+      // One relief claim always covers a seat, even from 0 chips.
       await (await game.connect(p[0]).claimRelief()).wait();
-      expect(await game.balanceOf(p[0].address)).to.eq(400n);
-      await (await join(p[0], COUNTER, NONE, PVP)).wait(); // 0
+      expect(await game.balanceOf(p[0].address)).to.eq(500n);
+      await (await join(p[0], COUNTER, NONE, PVP)).wait(); // 100
       await expect(game.connect(p[0]).claimRelief()).to.be.revertedWithCustomError(game, "ReliefNotAllowed"); // cooldown
       await time.increase(24 * 3600);
       await (await game.connect(p[0]).claimRelief()).wait();
-      expect(await game.balanceOf(p[0].address)).to.eq(200n);
+      expect(await game.balanceOf(p[0].address)).to.eq(500n);
     });
 
     it("rejects an unknown role or tool at join", async function () {
@@ -315,8 +321,7 @@ describe("DarkLot", function () {
   describe("seal", function () {
     it("seals on the 4th join with the opening intel of each seated role, within HCU limits", async function () {
       const id = await game.openTable(BOTS);
-      for (let i = 0; i < 3; i++)
-        await (await join(p[i], [EYE, SCAVENGER, APPRAISER][i], APPRAISE)).wait();
+      for (let i = 0; i < 3; i++) await (await join(p[i], [EYE, SCAVENGER, APPRAISER][i], APPRAISE)).wait();
       const receipt = await (await join(p[3], COUNTER, APPRAISE)).wait();
       logHcu("join #4 = seal (worst)", receipt!);
 
@@ -415,6 +420,23 @@ describe("DarkLot", function () {
       await expect(bid(id, p[0], 10, APPRAISE)).to.be.revertedWithCustomError(game, "BadScout");
       await round(id, [10, 20, 30, 25], 0, [GLIMPSE]);
       await expect(bid(id, p[1], 20, SAMPLE)).to.be.revertedWithCustomError(game, "BadScout");
+    });
+
+    it("derives later scout slots without closeRound prevrandao", async function () {
+      const id = await seat([RUNNER, COUNTER, COUNTER, COUNTER]);
+      await bidAll(id, [10, 20, 30, 25], 0, [SAMPLE, GLIMPSE, NONE, NONE]);
+      const snap = await ethers.provider.send("evm_snapshot", []);
+
+      await ethers.provider.send("hardhat_setPrevRandao", [ethers.zeroPadValue("0x01", 32)]);
+      await (await game.closeRound(id)).wait();
+      const firstRun = [await game.seatScouts(id, 0), await game.seatScouts(id, 1)];
+
+      await ethers.provider.send("evm_revert", [snap]);
+      await ethers.provider.send("hardhat_setPrevRandao", [ethers.zeroPadValue("0x02", 32)]);
+      await (await game.closeRound(id)).wait();
+      const secondRun = [await game.seatScouts(id, 0), await game.seatScouts(id, 1)];
+
+      expect(secondRun).to.deep.eq(firstRun);
     });
   });
 
@@ -535,6 +557,14 @@ describe("DarkLot", function () {
       expect(await fb(0)).to.deep.eq([3, 2, 0, 0]);
       await round(id, [100, 90, 75, 50]);
       expect(await fb(1)).to.deep.eq([3, 3, 1, 1]);
+    });
+
+    it("private feedback stays 0 for every seat when all bids are 0", async function () {
+      const id = await seat([INFORMANT, COUNTER, INFORMANT, COUNTER]);
+      await round(id, [0, 0, 0, 0]);
+      const out = [];
+      for (let i = 0; i < 4; i++) out.push(await user8((await game.seatHandles(id, i))[2][0], p[i]));
+      expect(out).to.deep.eq([0, 0, 0, 0]);
     });
 
     it("finalize rejects forged cleartexts and the wrong phase", async function () {

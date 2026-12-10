@@ -36,6 +36,7 @@ export default tseslint.config(
   },
   {
     files: ["**/*.ts"],
+    ignores: ["scripts/**"],
     languageOptions: {
       parserOptions: {
         project: "./tsconfig.json",
