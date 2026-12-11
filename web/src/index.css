@@ -135,7 +135,15 @@
     @apply cursor-pointer;
   }
 }
-.tarp { transition: transform 0.5s ease-in, opacity 0.5s ease-in; }
+.font-display {
+  letter-spacing: -0.02em;
+  font-synthesis-weight: none;
+}
+html[lang^="zh"] .font-display {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.tarp { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
 .crate-contents { animation: crate-in 0.4s 0.25s both; }
 .crate-intel-flash { animation: crate-intel-flash 0.85s ease-out both; }
 .sweep { transform-origin: 768px 520px; animation: sweep 2.5s ease-in-out infinite alternate; }

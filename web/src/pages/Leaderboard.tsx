@@ -191,7 +191,49 @@ export function Leaderboard() {
         )}
 
         {error && <p role="status" className="mt-6 rounded-md border border-[#E0705C]/60 px-3 py-2 text-sm text-[#E0705C]">{error}</p>}
-        {isLoading && !error && <p role="status" className="mt-5 rounded-xl border bg-card p-4 text-muted-foreground">{t('Reading the chain…', '正在读取链上数据……')}</p>}
+        {isLoading && !error && (
+          <div role="status" aria-live="polite" className="mt-5 space-y-5 sm:mt-6">
+            <span className="sr-only">{t('Reading the chain…', '正在读取链上数据……')}</span>
+            {!board && (
+              <div className="overflow-hidden rounded-xl border bg-card">
+                <div className="flex items-center justify-between border-b px-4 py-3 sm:px-5">
+                  <div className="h-5 w-28 rounded bg-secondary/70 motion-safe:animate-pulse" />
+                  <div className="flex gap-1.5">
+                    <div className="size-9 rounded-lg bg-secondary/70 motion-safe:animate-pulse" />
+                    <div className="size-9 rounded-lg bg-secondary/70 motion-safe:animate-pulse" />
+                  </div>
+                </div>
+                <div className="grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] sm:divide-x">
+                  <div className="space-y-3 border-b px-4 py-4 sm:border-b-0 sm:px-5 sm:py-5">
+                    <div className="h-4 w-24 rounded bg-secondary/70 motion-safe:animate-pulse" />
+                    <div className="h-9 w-36 rounded bg-secondary/70 motion-safe:animate-pulse" />
+                    <div className="h-4 w-72 max-w-full rounded bg-secondary/50 motion-safe:animate-pulse" />
+                  </div>
+                  <div className="space-y-3 px-4 py-4 sm:px-5 sm:py-5">
+                    <div className="h-4 w-24 rounded bg-secondary/70 motion-safe:animate-pulse" />
+                    <div className="h-9 w-20 rounded bg-secondary/70 motion-safe:animate-pulse" />
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="overflow-hidden rounded-xl border bg-card">
+              <div className="flex items-center justify-between border-b px-4 py-3 sm:px-5">
+                <span className="text-lg font-semibold">{t('Rankings', '玩家排名')}</span>
+                <span className="text-xs text-muted-foreground">{t('Reading the chain…', '正在读取链上数据……')}</span>
+              </div>
+              <div className="divide-y divide-white/5 px-4 sm:px-5">
+                {Array.from({ length: 5 }, (_, idx) => (
+                  <div key={idx} className="grid grid-cols-[2.5rem_minmax(0,1fr)_5rem_4rem] items-center gap-4 py-3.5">
+                    <div className="h-4 w-6 rounded bg-secondary/70 motion-safe:animate-pulse" />
+                    <div className="h-4 w-36 max-w-full rounded bg-secondary/70 motion-safe:animate-pulse" />
+                    <div className="ml-auto h-4 w-16 rounded bg-secondary/60 motion-safe:animate-pulse" />
+                    <div className="ml-auto h-4 w-10 rounded bg-secondary/50 motion-safe:animate-pulse" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {currentBoard && (
           <section className="mt-5 overflow-hidden rounded-xl border bg-card sm:mt-6" aria-labelledby="ranked-h">

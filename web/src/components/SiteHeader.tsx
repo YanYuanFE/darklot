@@ -44,7 +44,7 @@ export function SiteHeader({ current, children, compact }: { current: Page; chil
             href={l.href}
             aria-current={current === l.page ? 'page' : undefined}
             className={cn(
-              'flex items-center justify-center whitespace-nowrap border-b-2 px-1.5 pb-2 pt-1.5 text-xs font-medium hover:text-foreground sm:px-2 sm:text-sm',
+              'flex items-center justify-center whitespace-nowrap border-b-2 px-1.5 pb-2 pt-1.5 text-[13px] font-medium transition-[color,border-color] duration-150 ease-out hover:text-foreground sm:px-2 sm:text-sm',
               current === l.page ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground',
             )}
           >

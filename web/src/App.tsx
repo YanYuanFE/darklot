@@ -352,7 +352,7 @@ function ModePicker({ mode, setMode, waiting }: { mode: ChainMode; setMode: (m: 
           <label
             key={m}
             className={cn(
-              'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-3 gap-y-2 rounded-lg border p-3 text-left has-focus-visible:ring-2 has-focus-visible:ring-ring sm:grid-cols-[minmax(0,1fr)_auto] sm:p-4',
+              'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-3 gap-y-2 rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out has-focus-visible:ring-2 has-focus-visible:ring-ring sm:grid-cols-[minmax(0,1fr)_auto] sm:p-4',
               mode === m ? 'border-primary bg-primary/10' : 'bg-card hover:bg-secondary',
             )}
           >
@@ -394,14 +394,14 @@ function LobbyScoutPicker({ picked, onPick, disabled }: {
             disabled={disabled}
             onClick={() => onPick(kind)}
             className={cn(
-              'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-2.5 gap-y-1.5 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
-              active ? 'border-primary bg-primary/10' : 'bg-background/40 hover:bg-secondary',
+              'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-2.5 gap-y-1.5 rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:p-3.5',
+              active ? 'border-primary bg-primary/10' : 'bg-card hover:bg-secondary',
             )}
           >
             <Icon className="mt-0.5 size-4 text-primary" aria-hidden />
             <div className="min-w-0">
               <span className="block text-sm font-semibold leading-tight">{name}</span>
-              <span className="mt-1 block text-xs leading-snug text-pretty text-muted-foreground">{hint}</span>
+              <span className="mt-1 block text-[13px] leading-snug text-pretty text-muted-foreground">{hint}</span>
             </div>
             <span
               className={cn(
@@ -421,23 +421,29 @@ function LobbyScoutPicker({ picked, onPick, disabled }: {
 
 function RolePicker({ role, setRole }: { role: Role; setRole: (r: Role) => void }) {
   return (
-    <div role="radiogroup" aria-labelledby="pick-role" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+    <div role="radiogroup" aria-labelledby="pick-role" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {ROLES.map((r) => (
         <label
           key={r}
           className={cn(
-            'relative flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left has-focus-visible:ring-2 has-focus-visible:ring-ring sm:gap-2.5',
-            role === r ? 'border-primary bg-primary/10' : 'bg-background/40 hover:bg-secondary',
+            'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out has-focus-visible:ring-2 has-focus-visible:ring-ring',
+            role === r ? 'border-primary bg-primary/10' : 'bg-card hover:bg-secondary',
           )}
         >
           <input type="radio" name="bidder-role" checked={role === r} onChange={() => setRole(r)} className="sr-only" />
-          <span className="relative shrink-0">
-            <img src={ROLE_CARDS[r].art} alt="" className="size-8 rounded-md bg-secondary object-cover object-top min-[380px]:size-10" />
-            {role === r && <Check className="absolute -right-1 -bottom-1 size-3.5 rounded-full bg-primary p-0.5 text-primary-foreground" aria-hidden />}
-          </span>
+          <img src={ROLE_CARDS[r].art} alt="" className="size-10 shrink-0 rounded-md bg-secondary object-cover object-top" />
           <span className="min-w-0">
             <span className="block text-sm font-semibold leading-tight">{ROLE_CARDS[r].name}</span>
-            <span className="mt-1 block text-xs leading-snug text-muted-foreground">{ROLE_CARDS[r].passive}</span>
+            <span className="mt-1 block text-[13px] leading-snug text-pretty text-muted-foreground">{ROLE_CARDS[r].passive}</span>
+          </span>
+          <span
+            className={cn(
+              'grid size-5 shrink-0 place-items-center rounded-full border',
+              role === r && 'border-primary bg-primary text-primary-foreground',
+            )}
+            aria-hidden
+          >
+            {role === r && <Check className="size-3" />}
           </span>
         </label>
       ))}
@@ -731,21 +737,21 @@ export default function App() {
             <h1 className="mb-4 pt-2 font-display text-3xl text-balance sm:mb-5 sm:pt-4 sm:text-5xl">
               {t('Auction lobby', '拍卖大厅')}
             </h1>
-            <div className="space-y-3">
+            <div className="space-y-6">
               <section aria-labelledby="pick-table">
-                <h2 id="pick-table" className="mb-2 text-lg font-semibold">{t('Choose a table', '选择牌桌')}</h2>
+                <h2 id="pick-table" className="mb-2.5 text-lg font-semibold">{t('Choose a table', '选择牌桌')}</h2>
                 <ModePicker mode={mode} setMode={setMode} waiting={isConnected ? chain.waiting : undefined} />
               </section>
-              <section aria-labelledby="pick-role" className="rounded-xl border bg-card p-3 sm:p-4">
+              <section aria-labelledby="pick-role" className="border-t pt-5">
                 <h2 id="pick-role" className="text-lg font-semibold">{t('Choose a role', '选择角色')}</h2>
                 <p className="mt-1 mb-3 text-sm text-pretty text-muted-foreground">{t('Everyone sees your role. Its clues are private to you.', '角色公开，角色提供的线索只有你能看到。')}</p>
                 <RolePicker role={role} setRole={setRole} />
               </section>
               {chain.scoutTools !== false && (
-                <section aria-labelledby="pick-scout" className="rounded-xl border bg-card p-3 sm:p-4">
+                <section aria-labelledby="pick-scout" className="border-t pt-5">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 id="pick-scout" className="text-lg font-semibold">{t('Tool before round 1', '首轮情报道具')}</h2>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-[13px] text-muted-foreground">
                       {firstPick
                         ? t(`Selected: ${SCOUT_TOOLS[firstPick].name} (click again to clear)`, `已选：${SCOUT_TOOLS[firstPick].name}（再点一次可取消）`)
                         : t('Optional · free · private to you', '自选一件 · 免费 · 结果仅你可见')}
@@ -779,7 +785,7 @@ export default function App() {
                     )
                   : t(`A seat uses 1 ticket and locks a ${STAKE}-chip stake.`, `入座消耗 1 张门票，并锁定 ${STAKE} 筹码作为押金。`)}
             </p>
-            <p className="text-xs text-muted-foreground/80">
+            <p className="text-xs text-muted-foreground">
               This project is not audited, endorsed or operated by Zama. Use at your own risk.
             </p>
           </div>

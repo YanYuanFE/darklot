@@ -60,31 +60,29 @@ const TABLE_ICONS = [Bot, Users]
 
 export function Landing() {
   return (
-    <div className="min-h-svh">
+    <div className="min-h-svh bg-[radial-gradient(ellipse_68%_34rem_at_50%_0%,rgba(242,165,65,0.14),transparent_72%),linear-gradient(180deg,#081219_0%,#0E1B24_38rem,#0E1B24_100%)]">
       <SiteHeader current="home" />
       <main>
-        <section className="mx-auto grid max-w-6xl items-center gap-6 px-4 pt-5 sm:pt-8 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:gap-8" aria-labelledby="hero-title">
-          <div className="py-2 md:py-6">
-            <h1 id="hero-title" className="font-display text-[clamp(2.5rem,5vw,4.25rem)] leading-[1.08] text-balance">
-              {t(<>What’s this lot worth to you?</>, <>这一仓，<br />你敢出多少？</>)}
+        <section className="mx-auto max-w-6xl px-4 pb-8 pt-2 sm:pt-3 lg:pb-12" aria-labelledby="hero-title">
+          <div className="grid gap-3 pb-4 sm:pb-5 md:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] md:items-end md:gap-8">
+            <h1 id="hero-title" className="font-display text-[clamp(2.35rem,4.1vw,3.5rem)] leading-[1.08] text-balance">
+              {t(<>What’s this lot worth?</>, <>这一仓，<br className="lg:hidden" />你敢出多少？</>)}
             </h1>
-            <p className="mt-4 max-w-sm text-lg leading-relaxed text-pretty text-muted-foreground">
-              {t(
-                'Four bidders, one lot. Scout for clues, put a price on the haul, and seal your bid. The eight crates will tell you if you spotted a bargain or paid too much.',
-                '四个人盯着同一仓货。用角色技能和道具找线索，估个价，密封出手。八箱开完，才知道这一口是捡漏还是买贵了。',
-              )}
-            </p>
-            <div className="mt-6 flex flex-wrap gap-2.5">
-              <Link href="/play" className={buttonVariants({ size: 'lg', className: 'h-11 gap-2 px-4' })}>
+            <div className="flex flex-col items-start gap-3 md:items-end md:text-right">
+              <p className="max-w-md text-base leading-relaxed text-pretty text-muted-foreground">
+                {t(
+                  'Four bidders, eight encrypted crates, three sealed rounds. Scout privately, seal your bid, and find out who spotted the bargain.',
+                  '四人竞拍八只加密货箱，最多三轮密封出价。私下打探、估价落槌，开箱才见真章。',
+                )}
+              </p>
+              <Link href="/play" className={buttonVariants({ size: 'lg', className: 'h-11 gap-2 px-5 font-semibold' })}>
                 {t('Play', '开始游戏')} <ArrowRight aria-hidden />
-              </Link>
-              <Link href="/docs" className={buttonVariants({ size: 'lg', variant: 'outline', className: 'h-11 px-4' })}>
-                {t('Read the rules', '查看规则')}
               </Link>
             </div>
           </div>
-          <div className="overflow-hidden rounded-xl border border-primary/25 bg-card">
+          <div className="relative overflow-hidden rounded-2xl bg-card ring-1 ring-white/10 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)]">
             <Scene game={null} />
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-background/70 to-transparent" />
           </div>
         </section>
 
@@ -184,7 +182,7 @@ export function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-4 px-4 py-6 text-sm text-muted-foreground">
           <div className="space-y-1">
             <p>{t('Runs on the Sepolia testnet. Tickets are paid in test cUSDT; chips are play money and cannot be bought, sold or sent.', '运行在 Sepolia 测试网。门票用测试 cUSDT 支付；筹码只是游戏币，不能买卖或转账。')}</p>
-            <p className="text-xs text-muted-foreground/80">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
+            <p className="text-xs text-muted-foreground">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
           </div>
           <a className="underline underline-offset-4 hover:text-foreground" href={`https://sepolia.etherscan.io/address/${DARKLOT}`} target="_blank" rel="noreferrer">
             {t('Contract on Etherscan', '在 Etherscan 上查看合约')}

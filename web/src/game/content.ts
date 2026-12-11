@@ -8,7 +8,7 @@ export const SCOUT_TOOLS: Record<ScoutKind, { name: string; summary: string; hin
   appraise: {
     name: t('Rare Appraisal', '稀货估价'),
     summary: t('Rare subtotal', '稀有档总值'),
-    hint: t('Learn the true subtotal of Rare-looking goods, including forgeries.', '获知外观为稀有的货物总值，赝品按真实价值计算。'),
+    hint: t('Learn the true subtotal of Rare-looking goods, including forgeries.', '获知稀有档货物总值，赝品按真实价值计。'),
   },
   sample: {
     name: t('Crate Sample', '随机抽检'),
@@ -47,28 +47,28 @@ export const ROLE_CARDS: Record<Exclude<Role, 'none'>, RoleCard> = {
   runner: {
     name: t('The Runner', '跑街'),
     art: '/art/role-runner.png',
-    passive: t('Sees how two crates look, then one more before each later round.', '开局看到两箱的外观，之后每轮前再多看一箱。'),
+    passive: t('Sees two crates’ tiers at start, then one more each round.', '开局看两箱，之后每轮再看一箱。'),
     when: t('Every round', '每一轮'),
     bio: t('Gets into the warehouse before anyone else and keeps coming back.', '总是第一个溜进仓库，还会一趟趟回来。'),
   },
   owl: {
     name: t('The Owl', '夜枭'),
     art: '/art/role-owl.png',
-    passive: t('Learns nothing early. Before the last round, sees how every crate looks.', '前面什么都不知道。最后一轮前，看到每一箱的外观。'),
+    passive: t('Nothing early. Before round 3, sees every crate’s tier.', '前两轮无情报，末轮看清全仓。'),
     when: t('Before round 3', '第 3 轮前'),
     bio: t('Sits through the opening rounds with eyes half shut, then knows the whole floor.', '前几轮半眯着眼坐着，然后整个仓库尽收眼底。'),
   },
   appraiser: {
     name: t('The Appraiser', '鉴定师'),
     art: '/art/role-appraiser.png',
-    passive: t('Learns how many crates are forged.', '知道有几箱是仿造的。'),
+    passive: t('Learns how many crates are forged.', '知道仓里有几件仿品。'),
     when: t('Before round 1', '第 1 轮前'),
     bio: t('White gloves, cold eyes. Counts the fakes without saying which they are.', '白手套，冷眼神。数得出有几件假货，但不说是哪几件。'),
   },
   informant: {
     name: t('The Informant', '线人'),
     art: '/art/role-informant.png',
-    passive: t('Gets finer feedback on how close each bid came to the leader.', '每轮能更细地知道自己的出价离领先者有多近。'),
+    passive: t('Gets finer feedback on how close each bid is to the lead.', '每轮获知更细的出价差距反馈。'),
     when: t('After every round', '每轮之后'),
     bio: t('Hears what the others bid, more or less. Mostly less.', '多少听得到别人出了多少。通常是少。'),
   },

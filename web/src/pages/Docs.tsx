@@ -220,7 +220,7 @@ export function Docs({ section }: { section?: string }) {
                   Each seat locks{" "}
                   <strong>{STAKE} chips</strong> as your stake, which comes back
                   at the end of the lot. If you drop below {STAKE} chips, you can
-                  claim <strong>200 relief chips</strong> once every 24 hours.
+                  claim <strong>{STAKE} relief chips</strong> once every 24 hours.
                   Chips cannot be bought, sold or sent to anyone.
                 </p>
                 <p>
@@ -237,7 +237,7 @@ export function Docs({ section }: { section?: string }) {
                   出价用筹码。{grant && <>第一次入座送你 <strong>{grant} 筹码</strong>。</>}
                   每次入座锁定 <strong>{STAKE} 筹码</strong>
                   押金，一局结束后退回。余额低于 {STAKE} 时，每 24
-                  小时可以领一次 <strong>200 救济筹码</strong>
+                  小时可以领一次 <strong>{STAKE} 救济筹码</strong>
                   。筹码不能买卖，也不能转给别人。
                 </p>
                 <p>
