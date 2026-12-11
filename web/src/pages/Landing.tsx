@@ -60,29 +60,46 @@ const TABLE_ICONS = [Bot, Users]
 
 export function Landing() {
   return (
-    <div className="min-h-svh bg-[radial-gradient(ellipse_68%_34rem_at_50%_0%,rgba(242,165,65,0.14),transparent_72%),linear-gradient(180deg,#081219_0%,#0E1B24_38rem,#0E1B24_100%)]">
-      <SiteHeader current="home" />
+    <div className="min-h-svh bg-background">
+      <div className="bg-[#081219]">
+        <SiteHeader current="home" />
+      </div>
       <main>
-        <section className="mx-auto max-w-6xl px-4 pb-8 pt-2 sm:pt-3 lg:pb-12" aria-labelledby="hero-title">
-          <div className="grid gap-3 pb-4 sm:pb-5 md:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] md:items-end md:gap-8">
-            <h1 id="hero-title" className="font-display text-[clamp(2.35rem,4.1vw,3.5rem)] leading-[1.08] text-balance">
-              {t(<>What’s this lot worth?</>, <>这一仓，<br className="lg:hidden" />你敢出多少？</>)}
-            </h1>
-            <div className="flex flex-col items-start gap-3 md:items-end md:text-right">
-              <p className="max-w-md text-base leading-relaxed text-pretty text-muted-foreground">
+        <section
+          aria-labelledby="hero-title"
+          className="relative overflow-x-clip bg-[radial-gradient(ellipse_55%_24rem_at_50%_0%,rgba(242,165,65,0.14),transparent_72%),linear-gradient(180deg,#081219_0%,#0B1720_65%,#0E1B24_100%)] pb-10 sm:pb-12"
+        >
+          <div className="mx-auto max-w-6xl px-0 sm:px-4">
+            <div className="relative mx-auto w-full sm:max-w-[min(880px,max(640px,calc((100svh-16.5rem)*1.5)))]">
+              <div className="[mask-image:linear-gradient(to_bottom,transparent_0%,black_6%,black_82%,transparent_100%)]">
+                <div className="sm:[mask-image:linear-gradient(to_right,transparent_0%,black_10%,black_90%,transparent_100%)]">
+                  <Scene game={null} />
+                </div>
+              </div>
+            </div>
+
+            <div className="relative z-10 mx-auto -mt-7 max-w-2xl px-4 text-center sm:-mt-11">
+              <h1 id="hero-title" className="font-display text-[clamp(2.25rem,4.3vw,3.5rem)] leading-[1.08] text-balance drop-shadow-[0_2px_18px_rgba(0,0,0,0.75)]">
+                {t(<>What’s this lot worth?</>, <>这一仓，<br className="sm:hidden" />你敢出多少？</>)}
+              </h1>
+              <p className="mx-auto mt-2.5 max-w-2xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
                 {t(
-                  'Four bidders, eight encrypted crates, three sealed rounds. Scout privately, seal your bid, and find out who spotted the bargain.',
-                  '四人竞拍八只加密货箱，最多三轮密封出价。私下打探、估价落槌，开箱才见真章。',
+                  'Four bidders, eight encrypted crates, three sealed rounds. Scout privately, seal your bid, and open the lot.',
+                  '四人竞拍八只加密货箱，三轮密封出价。私下打探、估价落槌，开箱见真章。',
                 )}
               </p>
-              <Link href="/play" className={buttonVariants({ size: 'lg', className: 'h-11 gap-2 px-5 font-semibold' })}>
-                {t('Play', '开始游戏')} <ArrowRight aria-hidden />
-              </Link>
+              <div className="mt-5 flex justify-center">
+                <Link
+                  href="/play"
+                  className={buttonVariants({
+                    size: 'lg',
+                    className: 'h-12 gap-2 px-7 text-base font-semibold shadow-[0_12px_32px_-8px_rgba(242,165,65,0.45)]',
+                  })}
+                >
+                  {t('Play', '开始游戏')} <ArrowRight aria-hidden />
+                </Link>
+              </div>
             </div>
-          </div>
-          <div className="relative overflow-hidden rounded-2xl bg-card ring-1 ring-white/10 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)]">
-            <Scene game={null} />
-            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-background/70 to-transparent" />
           </div>
         </section>
 

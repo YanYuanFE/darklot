@@ -1,9 +1,12 @@
-import { Eye, Lock } from 'lucide-react'
+import { Eye, Lock, Scale, Search, X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { SCOUT_TOOLS } from '@/game/content.ts'
 import { SLOTS } from '@/game/engine.ts'
 import type { Game, Note } from '@/game/table.ts'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
+
+const SCOUT_ICONS = { appraise: Scale, sample: Search, glimpse: Eye }
 
 function IntelLine({ note, showRound = false }: { note: Note; showRound?: boolean }) {
   const publicNote = note.source === 'public'
@@ -34,13 +37,17 @@ function IntelLine({ note, showRound = false }: { note: Note; showRound?: boolea
   )
 }
 
-export function TableIntel({ game, notes }: { game: Game; notes: readonly Note[] }) {
+export function TableIntel({ game, notes, pulseKey }: { game: Game; notes: readonly Note[]; pulseKey?: number }) {
   const tool = notes.find((note) => note.scout)?.scout
   const known = Object.values(game.intels[game.me].known)
   const value = known.reduce((sum, item) => sum + item.value, 0)
 
   return (
-    <section aria-labelledby="table-intel" className="rounded-lg border bg-card px-3 sm:px-4">
+    <section
+      key={pulseKey ? `intel-panel-${pulseKey}` : undefined}
+      aria-labelledby="table-intel"
+      className={cn('rounded-lg border bg-card px-3 sm:px-4', pulseKey ? 'intel-panel-glow' : undefined)}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1 sm:py-1.5">
         <h2 id="table-intel" className="text-sm font-semibold sm:text-base">
           {tool ? SCOUT_TOOLS[tool].name : t('Round intel', '本轮情报')}
@@ -61,6 +68,156 @@ export function TableIntel({ game, notes }: { game: Game; notes: readonly Note[]
         )}
       </div>
     </section>
+  )
+}
+
+const MAX_SPOTLIGHT_LINES = 5
+
+export function IntelSpotlight({
+  round,
+  notes,
+  onDismiss,
+}: {
+  round: number
+  notes: readonly Note[]
+  onDismiss: () => void
+}) {
+  const [exiting, setExiting] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const tool = notes.find((note) => note.scout)?.scout
+  const hasPrivate = notes.some((note) => note.source !== 'public')
+  const HeadIcon = tool ? SCOUT_ICONS[tool] : hasPrivate ? Lock : Eye
+  const visible = notes.slice(0, MAX_SPOTLIGHT_LINES)
+  const hiddenCount = notes.length - visible.length
+  const durationMs = Math.min(7200, Math.max(4400, 3200 + visible.length * 750))
+
+  const close = useCallback(() => {
+    setExiting((already) => {
+      if (already) return true
+      return true
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!exiting) return
+    const timer = window.setTimeout(onDismiss, 320)
+    return () => window.clearTimeout(timer)
+  }, [exiting, onDismiss])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [close])
+
+  // Fallback timer when reduced-motion disables the CSS progress bar animation.
+  useEffect(() => {
+    if (exiting || paused) return
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (!reduced) return
+    const timer = window.setTimeout(close, durationMs)
+    return () => window.clearTimeout(timer)
+  }, [close, durationMs, exiting, paused])
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center p-4"
+    >
+      <div
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        className={cn(
+          'pointer-events-auto relative w-full max-w-md overflow-hidden rounded-2xl border border-primary/65 bg-[#101F29]/95 shadow-[0_28px_80px_-14px_rgba(0,0,0,0.92),0_0_44px_-12px_rgba(242,165,65,0.38)] backdrop-blur-md',
+          exiting ? 'intel-spotlight-out' : 'intel-spotlight-in',
+        )}
+      >
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary to-transparent"
+        />
+        <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary ring-1 ring-primary/30">
+              <HeadIcon className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium tabular-nums text-primary">
+                {t(`Round ${round} intel`, `第 ${round} 轮新情报`)}
+              </p>
+              <h3 className="truncate font-display text-lg leading-tight text-foreground sm:text-xl">
+                {tool ? SCOUT_TOOLS[tool].name : hasPrivate ? t('Private clues arrived', '私有线索已送达') : t('Public clue revealed', '公开线索已揭晓')}
+              </h3>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={close}
+            aria-label={t('Dismiss intel', '收起情报')}
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-[color,background-color] duration-150 ease-out hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+
+        <ul className="space-y-1.5 px-4 pb-3.5 sm:px-5">
+          {visible.map((note, index) => {
+            const publicNote = note.source === 'public'
+            const Icon = publicNote ? Eye : Lock
+            return (
+              <li
+                key={`${note.round}:${note.source}:${note.scout ?? ''}:${note.text}:${index}`}
+                style={{ animationDelay: `${80 + index * 65}ms` }}
+                className={cn(
+                  'intel-item-in flex items-start gap-2.5 rounded-lg border px-3 py-2 text-sm leading-snug',
+                  publicNote
+                    ? 'border-white/8 bg-background/45 text-muted-foreground'
+                    : 'border-primary/25 bg-primary/8 text-foreground',
+                )}
+              >
+                <Icon className={cn('mt-0.5 size-4 shrink-0', publicNote ? 'text-muted-foreground' : 'text-primary')} aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <span className={cn('mr-1.5 text-xs font-medium', publicNote ? 'text-muted-foreground' : 'text-primary')}>
+                    {publicNote ? t('Public', '公开') : t('Only you', '仅你可见')}
+                  </span>
+                  <span className="text-pretty font-medium">{note.text}</span>
+                </div>
+              </li>
+            )
+          })}
+          {hiddenCount > 0 && (
+            <li className="pt-0.5 text-center text-xs text-muted-foreground">
+              {t(`+${hiddenCount} more saved in the intel panel`, `其余 ${hiddenCount} 条已收存至右侧「本轮情报」`)}
+            </li>
+          )}
+        </ul>
+
+        <div className="flex items-center justify-between gap-2 border-t border-white/8 bg-background/35 px-4 py-2 text-xs text-muted-foreground sm:px-5">
+          <span>{t('Saved to the intel panel on the right', '稍后自动收起并保留在右侧情报栏')}</span>
+          <button
+            type="button"
+            onClick={close}
+            className="shrink-0 font-medium text-primary transition-colors duration-150 hover:text-primary/80"
+          >
+            {t('Got it', '知道了')}
+          </button>
+        </div>
+
+        <div className="h-0.5 w-full bg-secondary/60" aria-hidden>
+          <div
+            className="intel-progress h-full bg-primary"
+            style={{
+              animationDuration: `${durationMs}ms`,
+              animationPlayState: paused || exiting ? 'paused' : 'running',
+            }}
+            onAnimationEnd={close}
+          />
+        </div>
+      </div>
+    </div>
   )
 }
 

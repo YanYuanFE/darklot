@@ -1,6 +1,10 @@
 # DarkLot
 
+![DarkLot — Confidential Blind-Lot Auction on Zama FHEVM](web/public/cover.png)
+
 Confidential blind-lot auction game built on the Zama Protocol (FHEVM) for **Zama Developer Program Mainnet Season 5 — Confidential Gaming**.
+
+**Live App (Sepolia):** https://darklot.vercel.app/
 
 > **Disclaimer:** This project is not audited, endorsed or operated by Zama. Use at your own risk.
 

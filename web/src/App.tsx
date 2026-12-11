@@ -9,11 +9,11 @@ import { RELIEF_BELOW, useChainGame, type ChainMode } from '@/chain/useChainGame
 import { BidDock } from '@/components/BidDock'
 import { Scene, TIER_COLOR } from '@/components/Scene'
 import { SiteHeader } from '@/components/SiteHeader'
-import { IntelNotebook, TableIntel } from '@/components/TableIntel'
+import { IntelNotebook, IntelSpotlight, TableIntel } from '@/components/TableIntel'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ROLES, ROUNDS, SCOUT_KINDS, STAKE, TIER_NAMES, bidCost, type Role, type ScoutKind } from '@/game/engine.ts'
 import { CLOSE_RULE, ROLE_CARDS, SCOUT_TOOLS, TIER_ODDS, TIER_RANGE } from '@/game/content.ts'
-import type { Game } from '@/game/table.ts'
+import type { Game, Note } from '@/game/table.ts'
 import { lang, t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
 import { Link } from '@/components/Link'
@@ -67,10 +67,50 @@ function useNow() {
   return now
 }
 
-function Seats({ game, compact }: { game: Game; compact?: boolean }) {
+function Seats({ game, compact, tableMode }: { game: Game; compact?: boolean; tableMode?: ChainMode }) {
+  const EmptyIcon = tableMode === 'pvp' ? Users : Bot
+  const totalSeats = game.phase === 'seating' ? 4 : game.seats.length
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {game.seats.map((s, i) => {
+      {Array.from({ length: totalSeats }, (_, i) => {
+        const s = game.seats[i]
+        if (!s) {
+          const nextUp = i === game.seats.length
+          return (
+            <div
+              key={i}
+              className={cn(
+                'flex items-center rounded-md border border-dashed border-border/80 bg-card/35',
+                compact ? 'gap-2 px-2 py-1.5' : 'gap-3 px-3 py-2',
+              )}
+            >
+              <span className="relative shrink-0">
+                <span
+                  className={cn(
+                    'grid place-items-center rounded-full bg-secondary/70 text-muted-foreground',
+                    compact ? 'size-9' : 'size-14',
+                    nextUp && 'motion-safe:animate-pulse',
+                  )}
+                >
+                  <EmptyIcon className={compact ? 'size-4' : 'size-5'} aria-hidden />
+                </span>
+                <span className="font-display absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-secondary text-xs text-muted-foreground">
+                  {i + 1}
+                </span>
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium text-muted-foreground">
+                  {tableMode === 'pvp' ? t('Open seat', '空席位') : t('Bot seat', '机器人席位')}
+                </div>
+                <div className="truncate text-xs text-muted-foreground/80">
+                  {nextUp
+                    ? tableMode === 'pvp' ? t('Waiting for player…', '等待玩家入座…') : t('Joining soon…', '等待补位…')
+                    : t('Waiting…', '等待中')}
+                </div>
+              </div>
+            </div>
+          )
+        }
         const net = game.phase === 'settled' ? game.result!.net[i] : undefined
         const sealed = game.phase === 'resolving' || game.sealed[i]
         return (
@@ -101,7 +141,9 @@ function Seats({ game, compact }: { game: Game; compact?: boolean }) {
               </div>
               {s.role !== 'none' && <div className="truncate text-xs text-muted-foreground">{s.name}</div>}
               <div className="flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
-                {net !== undefined ? (
+                {game.phase === 'seating' ? (
+                  <span className="truncate text-[#8FA86B]">{t('Seated', '已入座')}</span>
+                ) : net !== undefined ? (
                   <span className={net >= 0 ? 'text-[#8FA86B]' : 'text-[#E0705C]'}>{money(net)}</span>
                 ) : i === game.me && game.bids[i] > 0 ? (
                   <span>{t('your bid', '你的出价')} {game.bids[i]}</span>
@@ -500,6 +542,14 @@ export default function App() {
     if (note.crate) highlights.set(note.crate.slot, `${note.round}:${note.scout ?? note.source}:${note.crate.reveal}`)
   }
 
+  const [dismissedIntel, setDismissedIntel] = useState<Record<string, string[]>>({})
+  const [intelPulse, setIntelPulse] = useState(0)
+  const intelRoundKey = showBidDock && game ? `${chain.tableId?.toString() ?? 'local'}:${game.round}` : null
+  const noteId = (n: Note) => `${n.round}:${n.source}:${n.scout ?? ''}:${n.text}`
+  const dismissedForRound = intelRoundKey ? (dismissedIntel[intelRoundKey] ?? []) : []
+  const freshIntel = intelRoundKey ? currentNotes.filter((n) => !dismissedForRound.includes(noteId(n))) : []
+  const spotlightKey = intelRoundKey && freshIntel.length > 0 ? `${intelRoundKey}:${freshIntel.map(noteId).join('|')}` : null
+
   const chipAmount = (chain.registered ? chain.balance : chain.grant)?.toLocaleString(lang)
   const chips = isConnected && chipAmount !== undefined && (
     <span className="text-sm font-semibold tabular-nums" title={chain.registered === false ? t(`${chipAmount} chips are granted at your first seat`, `第一次入座时发放 ${chipAmount} 筹码`) : undefined}>
@@ -620,7 +670,7 @@ export default function App() {
             </div>
             {showBidDock && (
               <aside className="grid min-h-0 content-start gap-2 overflow-y-auto max-md:max-h-[min(46dvh,20rem)] md:pr-1">
-                <TableIntel game={game} notes={currentNotes} />
+                <TableIntel game={game} notes={currentNotes} pulseKey={intelPulse} />
                 {game.phase === 'bidding' && chain.bidStage !== 'sealed' && game.round < ROUNDS && (
                   <ScoutControls
                     game={game}
@@ -656,6 +706,21 @@ export default function App() {
             <Result game={game} next={next} feePct={rules.feePct} inventory={chain.sampleVouchers !== undefined} />
           </footer>
         ) : null}
+        {spotlightKey && intelRoundKey && (
+          <IntelSpotlight
+            key={spotlightKey}
+            round={game.round}
+            notes={freshIntel}
+            onDismiss={() => {
+              const ids = freshIntel.map(noteId)
+              setDismissedIntel((prev) => ({
+                ...prev,
+                [intelRoundKey]: Array.from(new Set([...(prev[intelRoundKey] ?? []), ...ids])),
+              }))
+              setIntelPulse((count) => count + 1)
+            }}
+          />
+        )}
         <Dialog.Root open={pendingNoToolBid !== null} onOpenChange={(open) => { if (!open) setNoToolBid(null) }}>
           <Dialog.Portal>
             <Dialog.Backdrop className="fixed inset-0 z-30 bg-black/65" />
@@ -704,35 +769,91 @@ export default function App() {
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <SiteHeader current="play">{chips}</SiteHeader>
-      <main key="auction-lobby" className="mx-auto min-h-0 w-full max-w-6xl overflow-y-auto px-4 pb-4">
+      <main key="auction-lobby" className={cn('mx-auto min-h-0 w-full max-w-6xl overflow-y-auto px-4 pb-4', game && 'flex flex-col')}>
         {chain.wrongNetwork && <div className="mb-3"><WrongNetworkBanner /></div>}
-        {game ? (
-          <div className="grid gap-3">
-            <div className="rounded-xl border bg-card p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-primary">{MODE_INFO[tableMode].label}</p>
-                {chain.activeTables.length > 1 && (
-                  <div className="flex items-center gap-1" role="group" aria-label={t('Switch active table', '切换进行中的牌桌')}>
-                    {chain.activeTables.map((tb) => (
-                      <Button
-                        key={tb.id.toString()}
-                        size="sm"
-                        variant={tb.id === chain.tableId ? 'default' : 'outline'}
-                        className="h-7 px-2 text-xs"
-                        onClick={() => chain.selectTable(tb.id)}
-                      >
-                        #{tb.id.toString()} {MODE_INFO[tb.mode].label}
-                      </Button>
+        {game ? (() => {
+          const mySeat = game.seats[game.me]
+          const myRoleCard = mySeat && mySeat.role !== 'none' ? ROLE_CARDS[mySeat.role] : undefined
+          return (
+            <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,1fr)_19rem]">
+              <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+                <div className="@container-size relative grid min-h-52 flex-1 place-items-center overflow-hidden rounded-xl border bg-card/40">
+                  <div className="w-full max-w-[150cqh] overflow-hidden rounded-lg">
+                    <Scene game={null} />
+                  </div>
+                </div>
+                <Seats game={game} compact tableMode={tableMode} />
+              </div>
+              <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto md:pr-0.5">
+                <section className="rounded-xl border bg-card p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-primary">{MODE_INFO[tableMode].label}</p>
+                    {chain.activeTables.length > 1 && (
+                      <div className="flex items-center gap-1" role="group" aria-label={t('Switch active table', '切换进行中的牌桌')}>
+                        {chain.activeTables.map((tb) => (
+                          <Button
+                            key={tb.id.toString()}
+                            size="sm"
+                            variant={tb.id === chain.tableId ? 'default' : 'outline'}
+                            className="h-7 px-2 text-xs"
+                            onClick={() => chain.selectTable(tb.id)}
+                          >
+                            #{tb.id.toString()}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-1 flex items-baseline justify-between gap-2">
+                    <h1 className="font-display text-2xl sm:text-3xl">{t('Waiting for the table', '等待开局')}</h1>
+                    <span className="font-display text-lg tabular-nums text-primary">{game.seated}/4</span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-4 gap-1.5" aria-hidden>
+                    {[0, 1, 2, 3].map((slot) => (
+                      <span
+                        key={slot}
+                        className={cn(
+                          'h-1.5 rounded-full transition-[background-color,opacity] duration-300',
+                          slot < game.seated
+                            ? 'bg-primary'
+                            : slot === game.seated
+                              ? 'bg-primary/35 motion-safe:animate-pulse'
+                              : 'bg-secondary',
+                        )}
+                      />
                     ))}
                   </div>
+                  <p role="status" className="mt-2.5 text-sm text-pretty text-muted-foreground">{status}</p>
+                </section>
+
+                {myRoleCard && (
+                  <section className="rounded-xl border bg-card p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold">{t('Your role', '本局角色')}</h2>
+                      <span className="text-xs text-muted-foreground">{myRoleCard.when}</span>
+                    </div>
+                    <div className="mt-3 flex items-start gap-3">
+                      <img src={myRoleCard.art} alt="" className="size-12 shrink-0 rounded-lg bg-secondary object-cover object-top" />
+                      <div className="min-w-0">
+                        <div className="font-semibold leading-tight">{myRoleCard.name}</div>
+                        <p className="mt-1 text-[13px] leading-snug text-pretty text-muted-foreground">{myRoleCard.passive}</p>
+                      </div>
+                    </div>
+                    {firstPick && (
+                      <div className="mt-3 border-t pt-3">
+                        <div className="text-xs text-muted-foreground">{t('Round-1 tool', '首轮情报道具')}</div>
+                        <div className="mt-0.5 text-sm font-semibold">{SCOUT_TOOLS[firstPick].name}</div>
+                        <p className="mt-0.5 text-[13px] leading-snug text-pretty text-muted-foreground">{SCOUT_TOOLS[firstPick].hint}</p>
+                      </div>
+                    )}
+                  </section>
                 )}
-              </div>
-              <h1 className="mt-1 font-display text-3xl text-balance">{t('Waiting for the table', '等待开局')}</h1>
-              <p role="status" className="mt-2 text-pretty text-muted-foreground">{status}</p>
+
+                <Reference feePct={rules?.feePct} />
+              </aside>
             </div>
-            <Seats game={game} />
-          </div>
-        ) : (
+          )
+        })() : (
           <>
             <h1 className="mb-4 pt-2 font-display text-3xl text-balance sm:mb-5 sm:pt-4 sm:text-5xl">
               {t('Auction lobby', '拍卖大厅')}

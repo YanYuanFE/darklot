@@ -146,6 +146,11 @@ html[lang^="zh"] .font-display {
 .tarp { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
 .crate-contents { animation: crate-in 0.4s 0.25s both; }
 .crate-intel-flash { animation: crate-intel-flash 0.85s ease-out both; }
+.intel-spotlight-in { animation: intel-spotlight-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.intel-spotlight-out { animation: intel-spotlight-out 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.intel-item-in { animation: intel-item-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.intel-progress { transform-origin: left center; animation: intel-progress linear forwards; }
+.intel-panel-glow { animation: intel-panel-glow 1.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .sweep { transform-origin: 768px 520px; animation: sweep 2.5s ease-in-out infinite alternate; }
 .fog { animation: drift 26s ease-in-out infinite alternate; }
 .fog-slow { animation-duration: 40s; animation-direction: alternate-reverse; }
@@ -155,11 +160,32 @@ html[lang^="zh"] .font-display {
   0%, 100% { opacity: 0; }
   24% { opacity: 0.52; }
 }
+@keyframes intel-spotlight-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.93); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes intel-spotlight-out {
+  from { opacity: 1; transform: translate(0, 0) scale(1); }
+  to { opacity: 0; transform: translate(44px, -28px) scale(0.92); }
+}
+@keyframes intel-item-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes intel-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes intel-panel-glow {
+  0% { box-shadow: 0 0 0 0 rgba(242, 165, 65, 0); border-color: rgba(242, 165, 65, 0.85); }
+  25% { box-shadow: 0 0 0 3px rgba(242, 165, 65, 0.32), 0 0 28px -4px rgba(242, 165, 65, 0.4); border-color: rgba(242, 165, 65, 0.9); }
+  100% { box-shadow: 0 0 0 0 rgba(242, 165, 65, 0); }
+}
 @keyframes sweep { from { transform: rotate(-28deg); } to { transform: rotate(28deg); } }
 @keyframes drift { from { transform: translateX(-60px); } to { transform: translateX(80px); } }
 @keyframes blink { 50% { opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) {
-  .sweep, .fog, .beacon, .crate-contents { animation: none; }
+  .sweep, .fog, .beacon, .crate-contents, .intel-spotlight-in, .intel-spotlight-out, .intel-item-in, .intel-progress, .intel-panel-glow { animation: none; }
   .crate-intel-flash { display: none; }
   .tarp { transition: none; }
 }

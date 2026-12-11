@@ -1,5 +1,5 @@
 import { ConnectButton } from '@rainbow-me/rainbowkit'
-import { ArrowDown, ArrowRight, Check, Coins, Package, PackageOpen, RefreshCw, Search, Ticket, Wallet } from 'lucide-react'
+import { ArrowRight, Check, Coins, Package, PackageOpen, RefreshCw, Search, Ticket, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import { useAccount, useSwitchChain } from 'wagmi'
@@ -30,7 +30,7 @@ function ItemCard({ item, selected, disabled, toggle }: {
       disabled={disabled}
       onClick={toggle}
       className={cn(
-        'flex h-full w-full flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        'flex h-full w-full flex-col overflow-hidden rounded-lg border bg-card text-left transition-[border-color,box-shadow] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         selected ? 'border-primary ring-1 ring-primary/55' : 'enabled:hover:border-primary/55',
       )}
     >
@@ -74,6 +74,7 @@ function WarehouseAccount({ user }: { user: Address }) {
   const wrongNetwork = chainId !== sepolia.id
   const locked = transaction.isPending || wrongNetwork || isError
   const picked = data?.items.filter((item) => selected.includes(item.id)) ?? []
+  const allSelected = Boolean(data && data.items.length > 0 && picked.length === data.items.length)
   const proceeds = picked.reduce((sum, item) => sum + item.value, 0)
   const canRedeem = picked.length === sampleVoucherRecipe.count && picked.every(eligible)
 
@@ -140,10 +141,13 @@ function WarehouseAccount({ user }: { user: Address }) {
                   <p className="font-medium">{lotName(id)}</p>
                   <p className="text-sm text-muted-foreground">{t(`${SLOTS} collectibles · worth ${chips(value)}`, `${SLOTS} 件藏品 · 价值 ${chips(value)}`)}</p>
                 </div>
-                <Button className="h-9" disabled={locked} onClick={() => submit({ kind: 'claim', lotId: id })}>
-                  {transaction.isPending && transaction.variables?.kind === 'claim' && transaction.variables.lotId === id
-                    ? t('Claiming…', '正在领取…')
-                    : t('Claim lot', '领取整仓')}
+                <Button
+                  className="h-9"
+                  loading={transaction.isPending && transaction.variables?.kind === 'claim' && transaction.variables.lotId === id}
+                  disabled={locked}
+                  onClick={() => submit({ kind: 'claim', lotId: id })}
+                >
+                  {t('Claim lot', '领取整仓')}
                 </Button>
               </li>
             ))}
@@ -153,19 +157,17 @@ function WarehouseAccount({ user }: { user: Address }) {
       ) : action === 'claim' && <div className="rounded-lg border bg-card px-4 py-3">{feedback}</div>}
 
       <section aria-labelledby="collectibles" aria-busy={isPending || undefined}>
-        <div className={cn('mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b bg-background pb-2', !!picked.length && 'sticky top-0 z-10 pt-2 md:static md:pt-0')}>
-          <h2 id="collectibles" className="text-xl font-semibold">{t('Collectibles', '藏品')}</h2>
-          <div className="flex items-center gap-1.5">
-            {!!picked.length && (
-              <Button variant="secondary" className="md:hidden" onClick={() => document.getElementById('selection-h')?.focus()}>
-                {t(`${picked.length} selected`, `已选 ${picked.length} 件`)} <ArrowDown aria-hidden />
-              </Button>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b pb-2">
+          <h2 id="collectibles" className="text-xl font-semibold">
+            {t('Collectibles', '藏品')}
+            {data && data.items.length > 0 && (
+              <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">({data.items.length})</span>
             )}
-            <Button variant="ghost" disabled={isFetching || transaction.isPending} onClick={() => void refetch()}>
-              <RefreshCw className={cn('size-3.5', isFetching && 'motion-safe:animate-spin')} />
-              {t('Refresh', '刷新')}
-            </Button>
-          </div>
+          </h2>
+          <Button variant="ghost" disabled={isFetching || transaction.isPending} onClick={() => void refetch()}>
+            <RefreshCw className={cn('size-3.5', isFetching && 'motion-safe:animate-spin')} />
+            {t('Refresh', '刷新')}
+          </Button>
         </div>
         {isError && (
           <p role="alert" className="mb-3 rounded-lg border border-destructive/40 bg-card p-3 text-sm">
@@ -198,46 +200,94 @@ function WarehouseAccount({ user }: { user: Address }) {
           </div>
         )}
         {data && (data.items.length > 0 || action === 'sell' || action === 'redeem') && (
-          <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_18rem]">
-            <ul className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
-              {data.items.map((item) => (
-                <li key={item.id}>
-                  <ItemCard
-                    item={item}
-                    selected={selected.includes(item.id)}
-                    disabled={transaction.isPending}
-                    toggle={() => setSelected((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])}
-                  />
-                </li>
-              ))}
-            </ul>
-            <aside className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 md:sticky md:top-4" aria-labelledby="selection-h">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-x-2">
-                  <h3 id="selection-h" tabIndex={-1} className="scroll-mt-20 rounded-sm font-semibold focus:outline-2 focus:outline-offset-2 focus:outline-primary">
-                    {t('Manage selection', '处理选中藏品')}
-                  </h3>
-                  {!!picked.length && (
-                    <Button variant="ghost" size="sm" disabled={transaction.isPending} onClick={() => setSelected([])}>{t('Clear', '取消全选')}</Button>
+          <div className="space-y-4">
+            <div
+              aria-labelledby="selection-h"
+              className="sticky top-2 z-10 rounded-xl border bg-card/95 p-3 shadow-lg backdrop-blur-md sm:px-4 sm:py-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                  <span id="selection-h" className="sr-only">{t('Manage selection', '处理选中藏品')}</span>
+                  {data.items.length > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 px-3"
+                      disabled={transaction.isPending}
+                      onClick={() => setSelected(allSelected ? [] : data.items.map((item) => item.id))}
+                    >
+                      <Check className={cn('size-3.5', !allSelected && 'opacity-45')} aria-hidden />
+                      {allSelected ? t('Deselect all', '取消全选') : t('Select all', '全选')}
+                    </Button>
                   )}
+                  {picked.length > 0 && !allSelected && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 px-2.5 text-muted-foreground"
+                      disabled={transaction.isPending}
+                      onClick={() => setSelected([])}
+                    >
+                      {t('Clear', '清空')}
+                    </Button>
+                  )}
+                  <p aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
+                    {picked.length ? (
+                      <>
+                        {t(`${picked.length} selected`, `已选 ${picked.length} 件`)}
+                        {' · '}
+                        <strong className="font-semibold text-primary">{chips(proceeds)}</strong>
+                      </>
+                    ) : (
+                      t('Select collectibles to sell or redeem (3 genuine Rare → 1 voucher).', '点击藏品多选，支持批量出售或用 3 件稀有真品兑换 1 张抽检券。')
+                    )}
+                  </p>
                 </div>
-                <p aria-live="polite" className="mt-1 text-sm tabular-nums text-muted-foreground">
-                  {picked.length ? t(`${picked.length} selected · ${chips(proceeds)}`, `已选 ${picked.length} 件 · ${chips(proceeds)}`) : t('Select collectibles to sell or redeem.', '选择要出售或兑换的藏品。')}
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+                  <Button
+                    size="lg"
+                    className="h-9 px-3.5 max-sm:flex-1"
+                    loading={transaction.isPending && action === 'sell'}
+                    disabled={locked || !picked.length}
+                    onClick={() => submit({ kind: 'sell', itemIds: picked.map(({ id }) => id) })}
+                  >
+                    <Coins aria-hidden />
+                    {picked.length
+                      ? t(`Sell (${chips(proceeds)})`, `出售给系统（${chips(proceeds)}）`)
+                      : t('Sell to the house', '出售给系统')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    className="h-9 px-3.5 max-sm:flex-1"
+                    title={t('Select 3 genuine Rare items for 1 Sample Voucher.', '选中 3 件稀有真品可兑换 1 张随机抽检券。')}
+                    loading={transaction.isPending && action === 'redeem'}
+                    disabled={locked || !canRedeem}
+                    onClick={() => submit({ kind: 'redeem', itemIds: picked.map(({ id }) => id) })}
+                  >
+                    <Search aria-hidden />
+                    {t('Redeem Voucher (3 Rare)', '兑换随机抽检券（3件稀有真品）')}
+                  </Button>
+                </div>
               </div>
-              <Button size="lg" className="h-10" disabled={locked || !picked.length} onClick={() => submit({ kind: 'sell', itemIds: picked.map(({ id }) => id) })}>
-                <Coins /> {t('Sell to the house', '出售给系统')}
-              </Button>
-              <div className="grid gap-2 border-t pt-3">
-                <Button variant="secondary" size="lg" className="h-10" disabled={locked || !canRedeem} onClick={() => submit({ kind: 'redeem', itemIds: picked.map(({ id }) => id) })}>
-                  <Search /> {t('Redeem Sample Voucher', '兑换随机抽检券')}
-                </Button>
-                <p className="text-sm leading-snug text-muted-foreground">
-                  {t('Select 3 genuine Rare items for 1 voucher. Use it to repeat Random Sample at a table.', '用 3 件稀有真品换 1 张券，可在同一桌再用一次随机抽检。')}
-                </p>
-              </div>
-              {action !== 'claim' && feedback}
-            </aside>
+              {action !== 'claim' && feedback && <div className="mt-2.5 border-t pt-2">{feedback}</div>}
+            </div>
+
+            {data.items.length > 0 && (
+              <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
+                {data.items.map((item) => (
+                  <li key={item.id}>
+                    <ItemCard
+                      item={item}
+                      selected={selected.includes(item.id)}
+                      disabled={transaction.isPending}
+                      toggle={() => setSelected((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </section>

@@ -7,7 +7,7 @@ import { Link } from './Link'
 export type Page = 'home' | 'play' | 'warehouse' | 'docs' | 'board'
 
 const LINKS: { page: Page; href: string; label: string }[] = [
-  { page: 'play', href: '/play', label: t('Play', '开始游戏') },
+  { page: 'play', href: '/play', label: t('Lobby', '拍卖大厅') },
   { page: 'warehouse', href: '/warehouse', label: t('My Warehouse', '我的仓库') },
   { page: 'board', href: '/leaderboard', label: t('Leaderboard', '排行榜') },
   { page: 'docs', href: '/docs', label: t('Rules', '规则') },
