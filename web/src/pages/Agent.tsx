@@ -2,6 +2,7 @@ import { ArrowRight, Bot, Check, Copy, ExternalLink, KeyRound, ShieldCheck, Term
 import { useEffect, useState } from 'react'
 import { DARKLOT } from '@/chain/darklot.ts'
 import { Link } from '@/components/Link'
+import { SiteFooter } from '@/components/SiteFooter'
 import { SiteHeader } from '@/components/SiteHeader'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { t } from '@/i18n.ts'
@@ -79,9 +80,9 @@ export function Agent() {
   useEffect(() => { window.scrollTo(0, 0) }, [])
 
   return (
-    <div className="min-h-svh">
+    <div className="flex min-h-svh flex-col">
       <SiteHeader current="agent" />
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-2 sm:pt-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-16 pt-2 sm:pt-5">
         <section className="max-w-3xl" aria-labelledby="agent-title">
           <h1 id="agent-title" className="font-display text-3xl text-balance sm:text-5xl">
             {t('Play with AI Agents', 'AI Agent 接入')}
@@ -271,6 +272,7 @@ export function Agent() {
           </div>
         </section>
       </main>
+      <SiteFooter />
     </div>
   )
 }

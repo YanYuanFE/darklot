@@ -8,7 +8,7 @@ Confidential blind-lot auction game built on the Zama Protocol (FHEVM) for **Zam
 
 > **Disclaimer:** This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
-Four bidders compete over up to three sealed-bid rounds for a dockside lot of eight encrypted crates. Contents, forgeries, and a hidden reserve (80% of true lot value) are generated onchain using FHE randomness. Each player chooses one of seven roles with private opening/per-round clues and queues private scouting tools (`Appraise`, `Sample`, `Glimpse`). Only after the hammer falls do the crates open, allowing the winner to claim all eight verified collectibles in **My Warehouse** to keep, sell for chips, or redeem three genuine Rare items for a repeat `Sample` voucher.
+Four bidders compete over up to three sealed-bid rounds for a dockside lot of eight encrypted crates. Inspired by the Steam auction-bluffing game **BidKing (竞拍之王)**, DarkLot reimagines blind-crate bidding natively onchain with Zama FHEVM: contents, forgeries, and a hidden reserve (80% of true lot value) are generated onchain using FHE randomness. Each player chooses one of seven roles with private opening/per-round clues and queues private scouting tools (`Appraise`, `Sample`, `Glimpse`). Only after the hammer falls do the crates open, allowing the winner to claim all eight verified collectibles in **My Warehouse** to keep, sell for chips, or redeem three genuine Rare items for a repeat `Sample` voucher.
 
 ## How FHE Is Used
 

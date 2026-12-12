@@ -7,6 +7,7 @@ import { sepolia } from 'wagmi/chains'
 import { sampleVoucherRecipe } from '@/chain/inventory.ts'
 import { useWarehouse, type Collectible, type WarehouseAction } from '@/chain/useWarehouse.ts'
 import { itemArt, TIER_COLOR } from '@/game/content.ts'
+import { SiteFooter } from '@/components/SiteFooter.tsx'
 import { SiteHeader } from '@/components/SiteHeader.tsx'
 import { Button, buttonVariants } from '@/components/ui/button.tsx'
 import { SLOTS, TIER_NAMES, itemName } from '@/game/engine.ts'
@@ -300,9 +301,9 @@ export function Warehouse() {
   useEffect(() => { window.scrollTo(0, 0) }, [])
 
   return (
-    <>
+    <div className="flex min-h-svh flex-col">
       <SiteHeader current="warehouse" />
-      <main className="mx-auto grid max-w-6xl gap-5 px-4 pb-12 pt-2 sm:gap-6 sm:pt-5">
+      <main className="mx-auto grid w-full max-w-6xl flex-1 content-start gap-5 px-4 pb-12 pt-2 sm:gap-6 sm:pt-5">
         <div>
           <h1 className="font-display text-3xl text-balance sm:text-5xl">{t('My Warehouse', '我的仓库')}</h1>
           <p className="mt-2 text-pretty text-muted-foreground">{t('Claim the collectibles you win, then keep, sell, or redeem them.', '领取拍下的藏品，留作收藏、出售换筹码，或兑换道具。')}</p>
@@ -324,6 +325,7 @@ export function Warehouse() {
           </section>
         )}
       </main>
-    </>
+      <SiteFooter />
+    </div>
   )
 }

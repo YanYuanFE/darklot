@@ -1,8 +1,8 @@
 import { ArrowRight, Bot, Users } from 'lucide-react'
 import { Scene } from '@/components/Scene'
+import { SiteFooter } from '@/components/SiteFooter'
 import { SiteHeader } from '@/components/SiteHeader'
 import { buttonVariants } from '@/components/ui/button'
-import { DARKLOT } from '@/chain/darklot.ts'
 import { ROLES, STAKE } from '@/game/engine.ts'
 import { ROLE_CARDS } from '@/game/content.ts'
 import { t } from '@/i18n.ts'
@@ -195,17 +195,7 @@ export function Landing() {
         </section>
 
       </main>
-      <footer className="border-t">
-        <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-4 px-4 py-6 text-sm text-muted-foreground">
-          <div className="space-y-1">
-            <p>{t('Runs on the Sepolia testnet. Tickets are paid in test cUSDT; chips are play money and cannot be bought, sold or sent.', '运行在 Sepolia 测试网。门票用测试 cUSDT 支付；筹码只是游戏币，不能买卖或转账。')}</p>
-            <p className="text-xs text-muted-foreground">This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
-          </div>
-          <a className="underline underline-offset-4 hover:text-foreground" href={`https://sepolia.etherscan.io/address/${DARKLOT}`} target="_blank" rel="noreferrer">
-            {t('Contract on Etherscan', '在 Etherscan 上查看合约')}
-          </a>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
 }

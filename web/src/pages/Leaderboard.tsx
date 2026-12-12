@@ -4,6 +4,7 @@ import type { Address, PublicClient } from 'viem'
 import { useAccount, usePublicClient } from 'wagmi'
 import { sepolia } from 'wagmi/chains'
 import { abi, DARKLOT, DEPLOY_BLOCK } from '@/chain/darklot.ts'
+import { SiteFooter } from '@/components/SiteFooter'
 import { SiteHeader } from '@/components/SiteHeader'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { t } from '@/i18n.ts'
@@ -143,9 +144,9 @@ export function Leaderboard() {
   const myLots = currentBoard?.rows.find((row) => row.player.toLowerCase() === address?.toLowerCase())?.lots ?? 0
 
   return (
-    <div className="min-h-svh">
+    <div className="flex min-h-svh flex-col">
       <SiteHeader current="board" />
-      <main className="mx-auto max-w-6xl px-4 pb-12 pt-2 sm:pt-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-12 pt-2 sm:pt-5">
         <div>
           <h1 className="font-display text-3xl text-balance sm:text-5xl">{t('Leaderboard', '排行榜')}</h1>
           <p className="mt-2 max-w-2xl text-pretty text-muted-foreground">
@@ -257,6 +258,7 @@ export function Leaderboard() {
           </section>
         )}
       </main>
+      <SiteFooter />
     </div>
   )
 }

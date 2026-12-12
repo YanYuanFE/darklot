@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useReadContracts } from "wagmi";
 import { auctionRuleCalls } from "@/chain/auctionRules.ts";
 import { DARKLOT } from "@/chain/darklot.ts";
+import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -118,9 +119,9 @@ export function Docs({ section }: { section?: string }) {
   }, []);
 
   return (
-    <div className="min-h-svh">
+    <div className="flex min-h-svh flex-col">
       <SiteHeader current="docs" />
-      <main className="mx-auto grid max-w-6xl gap-6 px-4 pb-16 sm:pb-20 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-x-10 lg:gap-y-8">
+      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-6 px-4 pb-16 sm:pb-20 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-x-10 lg:gap-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b py-5 sm:py-7 lg:col-span-2">
           <h1 className="font-display text-4xl text-balance sm:text-5xl">{t("Game rules", "游戏规则")}</h1>
           <Link href="/play" className={buttonVariants({ variant: "secondary" })}>
@@ -200,6 +201,11 @@ export function Docs({ section }: { section?: string }) {
                   more than you paid, you made money. If they are not, you
                   overpaid.
                 </p>
+                <p className="text-sm text-muted-foreground">
+                  Inspiration: DarkLot’s blind-crate auction and information-asymmetry
+                  gameplay is inspired by the Steam game <strong>BidKing (竞拍之王)</strong>,
+                  reimagined natively onchain with Zama FHEVM.
+                </p>
               </>,
               <>
                 <p>
@@ -207,6 +213,10 @@ export function Docs({ section }: { section?: string }) {
                 </p>
                 <p>
                   最多三轮，每个买家私下打探、密封出价。货归出价最高的人，要么在某轮大幅领先时提前落槌，要么打满第三轮。然后所有箱子公开开箱。货值超过你付的钱，你就赚了；不到，就是买贵了。
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  玩法灵感：DarkLot 的盲仓竞拍与信息不对称博弈受到 Steam 游戏{" "}
+                  <strong>《竞拍之王》（BidKing）</strong>的启发，并基于 Zama FHEVM 在链上进行了原生重构。
                 </p>
               </>,
             )}
@@ -648,6 +658,7 @@ export function Docs({ section }: { section?: string }) {
           </Section>
         </article>
       </main>
+      <SiteFooter />
     </div>
   );
 }
