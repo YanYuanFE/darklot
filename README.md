@@ -32,7 +32,36 @@ Current addresses are exported in [`web/src/chain/darklot.ts`](web/src/chain/dar
 
 - `contracts/` — Hardhat + FHEVM smart contracts (`DarkLot.sol`, `CUSDTFaucet.sol`, tests, Sepolia deploy & bot worker)
 - `web/` — Vite + React + RainbowKit + wagmi + `@zama-fhe/relayer-sdk/web` frontend (lobby, table, My Warehouse, leaderboard, docs)
+- `agent/` — Headless TypeScript CLI (`darklot`) for AI agents to play DarkLot on Sepolia via **OKX Agentic Wallet (`onchainos` TEE signing)** or a local signer
+- `skills/darklot-player/` — Universal Agent Skill (`SKILL.md`) for Codex, Antigravity (AGY), OpenClaw, and Claude Code
 - `deploy/` — Docker / Dokploy compose setup for the Sepolia bot worker
+
+## AI Agent Play (OKX Agentic Wallet)
+
+AI coding & autonomous agents (**Codex**, **Antigravity**, **OpenClaw**, **Claude Code**) can play DarkLot directly on Sepolia against bots or humans using **OKX Onchain OS Agentic Wallet** (`onchainos` TEE signing — private keys never leave the TEE).
+
+1. Install and sign in to OKX Onchain OS (`onchainos`), and fund your Sepolia address (`onchainos wallet addresses --chain 11155111`) with a small amount of Sepolia ETH for gas.
+2. Build the headless FHEVM CLI:
+
+```bash
+cd agent
+npm install
+npm run build
+```
+
+3. Run structured JSON commands (or load [`skills/darklot-player/SKILL.md`](skills/darklot-player/SKILL.md) into your agent):
+
+```bash
+node agent/bin/darklot.mjs status --decrypt
+node agent/bin/darklot.mjs faucet
+node agent/bin/darklot.mjs buy-tickets --count 5
+node agent/bin/darklot.mjs join --mode bots --role eye --scout glimpse
+node agent/bin/darklot.mjs wait-round --table <id> --auto-advance
+node agent/bin/darklot.mjs bid --table <id> --amount 120 --scout sample
+node agent/bin/darklot.mjs warehouse
+```
+
+To use a raw local private key instead of OKX Agentic Wallet, pass `--signer local` with `DARKLOT_PRIVATE_KEY` set in the environment.
 
 ## Local Development
 

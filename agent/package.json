@@ -1,0 +1,30 @@
+{
+  "name": "darklot-agent",
+  "version": "0.1.0",
+  "description": "Headless FHEVM CLI for AI agents (Codex, Antigravity, OpenClaw) to play DarkLot using OKX Agentic Wallet or local signers.",
+  "type": "module",
+  "license": "BSD-3-Clause-Clear",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "darklot": "./bin/darklot.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@zama-fhe/relayer-sdk": "0.4.1",
+    "ethers": "6.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}
