@@ -3,7 +3,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useReadContracts } from "wagmi";
 import { auctionRuleCalls } from "@/chain/auctionRules.ts";
 import { DARKLOT } from "@/chain/darklot.ts";
-import { TIER_COLOR } from "@/components/Scene";
 import { SiteHeader } from "@/components/SiteHeader";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -15,7 +14,7 @@ import {
   STAKE,
   TIER_NAMES,
 } from "@/game/engine.ts";
-import { ROLE_CARDS, SCOUT_TOOLS, TIER_ODDS, TIER_RANGE } from "@/game/content.ts";
+import { ROLE_CARDS, SCOUT_TOOLS, TIER_COLOR, TIER_ODDS, TIER_RANGE } from "@/game/content.ts";
 import { lang, t } from "@/i18n.ts";
 import { Link } from "@/components/Link";
 import { cn } from "@/lib/utils";
@@ -410,7 +409,7 @@ export function Docs({ section }: { section?: string }) {
                 return (
                   <li key={role} className="min-w-0 rounded-lg border bg-card p-4">
                     <div className="flex items-center gap-3">
-                      <img src={card.art} alt="" className="size-12 shrink-0 rounded-full bg-secondary object-cover object-top" loading="lazy" />
+                      <img src={card.thumb} alt="" className="size-12 shrink-0 rounded-full bg-secondary object-cover object-top" loading="lazy" />
                       <div>
                         <h3 className="font-semibold text-balance">{card.name}</h3>
                         <p className="text-xs text-muted-foreground">{card.when}</p>

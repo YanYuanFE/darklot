@@ -6,10 +6,10 @@ import { useAccount, useSwitchChain } from 'wagmi'
 import { sepolia } from 'wagmi/chains'
 import { sampleVoucherRecipe } from '@/chain/inventory.ts'
 import { useWarehouse, type Collectible, type WarehouseAction } from '@/chain/useWarehouse.ts'
-import { TIER_COLOR } from '@/components/Scene.tsx'
+import { itemArt, TIER_COLOR } from '@/game/content.ts'
 import { SiteHeader } from '@/components/SiteHeader.tsx'
 import { Button, buttonVariants } from '@/components/ui/button.tsx'
-import { SLOTS, TIER_NAMES, itemKind, itemName } from '@/game/engine.ts'
+import { SLOTS, TIER_NAMES, itemName } from '@/game/engine.ts'
 import { lang, t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
 import { Link } from '@/components/Link'
@@ -36,7 +36,7 @@ function ItemCard({ item, selected, disabled, toggle }: {
     >
       <div className="relative grid aspect-[4/3] w-full place-items-center overflow-hidden border-b bg-background/60">
         <img
-          src={`/art/item-${item.tier}-${itemKind(item)}.png`}
+          src={itemArt(item)}
           alt=""
           loading="lazy"
           className="size-[76%] object-contain drop-shadow-lg"
@@ -185,7 +185,7 @@ function WarehouseAccount({ user }: { user: Address }) {
         )}
         {data && !data.items.length && (
           <div className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-6 text-center sm:py-8">
-            <img src="/art/crate-open.png" alt="" className="size-20 object-contain sm:size-24" />
+            <img src="/art/optimized/crate-open.webp" alt="" className="size-20 object-contain sm:size-24" />
             <div>
               <p className="text-lg font-semibold">{t('No collectibles yet', '还没有藏品')}</p>
               <p className="mt-1 text-sm text-pretty text-muted-foreground">

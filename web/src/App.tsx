@@ -7,12 +7,14 @@ import { useAccount, useSwitchChain } from 'wagmi'
 import { sepolia } from 'wagmi/chains'
 import { RELIEF_BELOW, useChainGame, type ChainMode } from '@/chain/useChainGame.ts'
 import { BidDock } from '@/components/BidDock'
-import { Scene, TIER_COLOR } from '@/components/Scene'
+import { Scene } from '@/components/Scene'
 import { SiteHeader } from '@/components/SiteHeader'
-import { IntelNotebook, IntelSpotlight, TableIntel } from '@/components/TableIntel'
+import { LotBoard } from '@/components/LotBoard'
+import { RolePicker } from '@/components/RolePicker'
+import { IntelNotebook, IntelSpotlight } from '@/components/TableIntel'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ROLES, ROUNDS, SCOUT_KINDS, STAKE, TIER_NAMES, bidCost, type Role, type ScoutKind } from '@/game/engine.ts'
-import { CLOSE_RULE, ROLE_CARDS, SCOUT_TOOLS, TIER_ODDS, TIER_RANGE } from '@/game/content.ts'
+import { ROUNDS, SCOUT_KINDS, STAKE, TIER_NAMES, type Role, type ScoutKind } from '@/game/engine.ts'
+import { CLOSE_RULE, ROLE_CARDS, SCOUT_TOOLS, TIER_COLOR, TIER_ODDS, TIER_RANGE } from '@/game/content.ts'
 import type { Game, Note } from '@/game/table.ts'
 import { lang, t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
@@ -124,7 +126,7 @@ function Seats({ game, compact, tableMode }: { game: Game; compact?: boolean; ta
           >
             <span className="relative shrink-0">
               <img
-                src={s.role === 'none' ? '/art/bidder-you.png' : ROLE_CARDS[s.role].art}
+                src={s.role === 'none' ? '/art/optimized/bidder-you.webp' : ROLE_CARDS[s.role].thumb}
                 alt=""
                 className={cn('rounded-full bg-secondary object-cover object-top', compact ? 'size-9' : 'size-14')}
               />
@@ -199,54 +201,6 @@ function ScoutControls({ game, scout, disabled, scoutTools, queued, voucher }: {
         </>
       )}
     </section>
-  )
-}
-
-function Result({ game, next, feePct, inventory }: {
-  game: Game; next: () => void; feePct: number; inventory: boolean
-}) {
-  const r = game.result!
-  const mine = r.net[game.me]
-  const ownsLot = inventory && r.sold && r.winner === game.me
-  const paid = bidCost(r.price, feePct)
-  const profit = r.value - paid
-  return (
-    <div className="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-md border bg-card p-4">
-      {ownsLot ? (
-        <div>
-          <div className="font-display text-3xl tabular-nums text-primary sm:text-4xl">{paid}</div>
-          <div className="text-xs text-muted-foreground">{t('Chips paid', '已支付筹码')}</div>
-        </div>
-      ) : (
-        <span className={cn('font-display text-3xl tabular-nums sm:text-4xl', mine >= 0 ? 'text-[#8FA86B]' : 'text-[#E0705C]')}>{money(mine)}</span>
-      )}
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="text-pretty text-sm font-medium sm:text-base">
-          {r.sold
-            ? t(
-                `${game.seats[r.winner].name} took the lot for ${r.price} in round ${r.round}. It was worth ${r.value}.`,
-                `${game.seats[r.winner].name}在第 ${r.round} 轮以 ${r.price} 拿下这批货，实际值 ${r.value}。`,
-              )
-            : t(
-                `No sale: the top bid missed the hidden reserve of ${game.reserve}. The lot was worth ${r.value}.`,
-                `流拍：最高出价未达到暗底价 ${game.reserve}。这批货实际值 ${r.value}。`,
-              )}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {!r.sold
-            ? t('Every stake comes back.', '押金全部退回。')
-            : inventory
-              ? ownsLot
-                ? t('Find this lot’s 8 collectibles in My Warehouse.', '前往我的仓库查看这批货的 8 件藏品。')
-                : t('The winner can claim the collectibles in their warehouse.', '得标玩家可在仓库领取这批藏品。')
-            : t(`The winner’s auction profit was ${money(profit)} chips.`, `赢家的拍卖收益为 ${money(profit)} 筹码。`)}
-        </p>
-      </div>
-      <div className="flex flex-wrap gap-2 max-sm:w-full">
-        {ownsLot && <Link href="/warehouse" className={buttonVariants()}>{t('Open My Warehouse', '前往我的仓库')}</Link>}
-        <Button variant={ownsLot ? 'secondary' : 'default'} onClick={next}>{t('Back to lobby', '返回大厅')}</Button>
-      </div>
-    </div>
   )
 }
 
@@ -394,20 +348,20 @@ function ModePicker({ mode, setMode, waiting }: { mode: ChainMode; setMode: (m: 
           <label
             key={m}
             className={cn(
-              'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-3 gap-y-2 rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out has-focus-visible:ring-2 has-focus-visible:ring-ring sm:grid-cols-[minmax(0,1fr)_auto] sm:p-4',
+              'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] content-start items-start gap-x-3 gap-y-2 rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out has-focus-visible:ring-2 has-focus-visible:ring-ring sm:p-4',
               mode === m ? 'border-primary bg-primary/10' : 'bg-card hover:bg-secondary',
             )}
           >
             <input type="radio" name="table-mode" checked={mode === m} onChange={() => setMode(m)} className="sr-only" />
             <Icon className="mt-0.5 size-5 text-primary" aria-hidden />
-            <div className="sm:col-span-2 sm:row-start-2">
+            <div className="min-w-0">
               <span className="font-semibold leading-tight">{MODE_INFO[m].label}</span>
               <span className="mt-1 block text-sm leading-snug text-pretty text-muted-foreground">{MODE_INFO[m].blurb}</span>
               {m === 'pvp' && waiting !== undefined && (
                 <span className="mt-1.5 block text-xs text-muted-foreground tabular-nums">{t(`${waiting.pvp} of 4 waiting`, `${waiting.pvp}/4 人在等`)}</span>
               )}
             </div>
-            <span className={cn('grid size-5 place-items-center rounded-full border sm:col-start-2 sm:row-start-1', mode === m && 'border-primary bg-primary text-primary-foreground')} aria-hidden>
+            <span className={cn('grid size-5 place-items-center rounded-full border', mode === m && 'border-primary bg-primary text-primary-foreground')} aria-hidden>
               {mode === m && <Check className="size-3" />}
             </span>
           </label>
@@ -461,38 +415,6 @@ function LobbyScoutPicker({ picked, onPick, disabled }: {
   )
 }
 
-function RolePicker({ role, setRole }: { role: Role; setRole: (r: Role) => void }) {
-  return (
-    <div role="radiogroup" aria-labelledby="pick-role" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      {ROLES.map((r) => (
-        <label
-          key={r}
-          className={cn(
-            'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out has-focus-visible:ring-2 has-focus-visible:ring-ring',
-            role === r ? 'border-primary bg-primary/10' : 'bg-card hover:bg-secondary',
-          )}
-        >
-          <input type="radio" name="bidder-role" checked={role === r} onChange={() => setRole(r)} className="sr-only" />
-          <img src={ROLE_CARDS[r].art} alt="" className="size-10 shrink-0 rounded-md bg-secondary object-cover object-top" />
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold leading-tight">{ROLE_CARDS[r].name}</span>
-            <span className="mt-1 block text-[13px] leading-snug text-pretty text-muted-foreground">{ROLE_CARDS[r].passive}</span>
-          </span>
-          <span
-            className={cn(
-              'grid size-5 shrink-0 place-items-center rounded-full border',
-              role === r && 'border-primary bg-primary text-primary-foreground',
-            )}
-            aria-hidden
-          >
-            {role === r && <Check className="size-3" />}
-          </span>
-        </label>
-      ))}
-    </div>
-  )
-}
-
 export default function App() {
   const { isConnected } = useAccount()
   const chain = useChainGame()
@@ -505,7 +427,7 @@ export default function App() {
     return () => { toast.dismiss(id) }
   }, [isConnected, syncError])
   const tableMode = chain.tableMode ?? mode
-  const [role, setRole] = useState<Role>('eye')
+  const [role, setRole] = useState<Exclude<Role, 'none'>>('eye')
   const [firstPick, setFirstPick] = useState<ScoutKind>()
   const [noToolBid, setNoToolBid] = useState<{ tableId?: bigint; round: number; amount: number } | null>(null)
   const now = useNow()
@@ -534,8 +456,9 @@ export default function App() {
   const scoutNotes = roundNotes.filter((note) => note.scout)
   const currentNotes = [
     ...scoutNotes,
-    ...roundNotes.filter((note) => !note.scout && note.source === 'you'),
+    ...roundNotes.filter((note) => !note.scout && !note.crate && note.source === 'you'),
     ...roundNotes.filter((note) => !note.scout && note.source === 'public'),
+    ...roundNotes.filter((note) => !note.scout && note.crate && note.source === 'you'),
   ]
   const highlights = new Map<number, string>()
   for (const note of scoutNotes.length ? scoutNotes : currentNotes) {
@@ -563,6 +486,7 @@ export default function App() {
   )
 
   if (game && game.phase !== 'seating' && rules) {
+    const ownsLot = chain.sampleVouchers !== undefined && game.result?.sold && game.result.winner === game.me
     const canAdvance =
       !chain.wrongNetwork &&
       (game.phase === 'resolving' ||
@@ -587,9 +511,9 @@ export default function App() {
       chain.bid(amount)
     }
     return (
-      <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+      <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
         <SiteHeader current="play" compact>{chips}</SiteHeader>
-        <main key="active-table" className="mx-auto flex min-h-0 w-full max-w-6xl flex-col gap-2 overflow-y-auto px-3 pb-2 sm:px-4">
+        <main key={`${chain.tableId}:${showBidDock ? 'bid' : 'reveal'}`} className="mx-auto flex min-h-0 w-full max-w-6xl flex-col gap-2 overflow-y-auto px-3 pb-2 sm:px-4">
           {chain.wrongNetwork && <WrongNetworkBanner />}
           {chain.needsAuth && !chain.wrongNetwork && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/40 bg-card px-3 py-2 sm:px-4">
@@ -640,10 +564,11 @@ export default function App() {
               >
                 <div className="space-y-3">
                   <p className="text-sm text-pretty text-muted-foreground sm:hidden">{status}</p>
-                  <div className="md:hidden"><Seats game={game} compact /></div>
+                  <div className="lg:hidden">{chips}</div>
+                  <div className="detail-seats"><Seats game={game} compact /></div>
                   {!!game.notes.length && <IntelNotebook notes={game.notes} />}
                   <Reference feePct={rules.feePct} />
-                  <nav aria-label={t('Site', '站点导航')} className="flex flex-wrap gap-2 border-t pt-3 sm:hidden">
+                  <nav aria-label={t('Site', '站点导航')} className="flex flex-wrap gap-2 border-t pt-3 lg:hidden">
                     <Link href="/warehouse" className={buttonVariants({ variant: 'secondary' })}>{t('My Warehouse', '我的仓库')}</Link>
                     <Link href="/leaderboard" className={buttonVariants({ variant: 'secondary' })}>{t('Leaderboard', '排行榜')}</Link>
                     <Link href="/agent" className={buttonVariants({ variant: 'secondary' })}>Agent</Link>
@@ -653,42 +578,30 @@ export default function App() {
               </PlayDialog>
             </div>
           </div>
-          <div className={cn(
-            'grid min-h-0 flex-1 gap-2',
-            showBidDock
-              ? 'grid-rows-[minmax(5rem,1fr)_auto] md:grid-cols-[minmax(0,1fr)_18rem] md:grid-rows-1 md:gap-3'
-              : 'grid-rows-[minmax(5rem,1fr)]',
-          )}>
-            <div className="flex min-h-0 min-w-0 flex-col gap-2">
-              <div className="@container-size grid min-h-0 flex-1 place-items-center overflow-hidden rounded-xl border bg-card/40">
-                <div className="w-full max-w-[150cqh] overflow-hidden rounded-lg max-sm:max-w-[187cqh]">
-                  <div className="max-sm:mt-[-13.28%]">
-                    <Scene game={game} highlights={showBidDock ? highlights : undefined} />
-                  </div>
-                </div>
-              </div>
-              <div className="hidden md:block"><Seats game={game} compact /></div>
-            </div>
-            {showBidDock && (
-              <aside className="grid min-h-0 content-start gap-2 overflow-y-auto max-md:max-h-[min(46dvh,20rem)] md:pr-1">
-                <TableIntel game={game} notes={currentNotes} pulseKey={intelPulse} />
-                {game.phase === 'bidding' && chain.bidStage !== 'sealed' && game.round < ROUNDS && (
-                  <ScoutControls
-                    game={game}
-                    scout={chain.scout}
-                    scoutTools={chain.scoutTools === true}
-                    queued={chain.queued === 'sampleVoucher' ? undefined : chain.queued}
-                    voucher={chain.sampleVouchers && chain.sampleVouchers > 0n && game.used.includes('sample') ? {
-                      count: chain.sampleVouchers,
-                      selected: chain.queued === 'sampleVoucher',
-                      toggle: () => chain.scout('sampleVoucher'),
-                    } : undefined}
-                    disabled={chain.busy || left === 0}
-                  />
-                )}
-              </aside>
+          <LotBoard
+            key={`${chain.tableId}:${game.round}:${game.me}:${showBidDock ? 'bid' : 'reveal'}`}
+            game={game}
+            highlights={highlights}
+            notes={currentNotes}
+            pulseKey={intelPulse}
+            feePct={rules.feePct}
+            seats={<Seats game={game} compact />}
+          >
+            {game.phase === 'bidding' && chain.bidStage !== 'sealed' && game.round < ROUNDS && (
+              <ScoutControls
+                game={game}
+                scout={chain.scout}
+                scoutTools={chain.scoutTools === true}
+                queued={chain.queued === 'sampleVoucher' ? undefined : chain.queued}
+                voucher={chain.sampleVouchers && chain.sampleVouchers > 0n && game.used.includes('sample') ? {
+                  count: chain.sampleVouchers,
+                  selected: chain.queued === 'sampleVoucher',
+                  toggle: () => chain.scout('sampleVoucher'),
+                } : undefined}
+                disabled={chain.busy || left === 0}
+              />
             )}
-          </div>
+          </LotBoard>
         </main>
         {showBidDock ? (
           <BidDock
@@ -703,8 +616,9 @@ export default function App() {
             submitting={chain.pendingAction === 'bid'}
           />
         ) : game.phase === 'settled' ? (
-          <footer className="mx-auto w-full max-w-6xl px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4">
-            <Result game={game} next={next} feePct={rules.feePct} inventory={chain.sampleVouchers !== undefined} />
+          <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-end gap-2 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4">
+            {ownsLot && <Link href="/warehouse" className={buttonVariants({ size: 'lg', className: 'min-h-11 max-sm:flex-1' })}>{t('View in warehouse', `去仓库领取 ${game.lot.length} 件藏品`)}</Link>}
+            <Button size="lg" className="min-h-11 max-sm:flex-1" variant={ownsLot ? 'secondary' : 'default'} onClick={next}>{t('Back to lobby', '返回大厅')}</Button>
           </footer>
         ) : null}
         {spotlightKey && intelRoundKey && (
@@ -768,24 +682,24 @@ export default function App() {
   }
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <SiteHeader current="play">{chips}</SiteHeader>
-      <main key="auction-lobby" className={cn('mx-auto min-h-0 w-full max-w-6xl overflow-y-auto px-4 pb-4', game && 'flex flex-col')}>
+      <main key="auction-lobby" className={cn('mx-auto min-h-0 w-full max-w-6xl overflow-y-auto px-4 pb-4', game && 'lg:flex lg:flex-col')}>
         {chain.wrongNetwork && <div className="mb-3"><WrongNetworkBanner /></div>}
         {game ? (() => {
           const mySeat = game.seats[game.me]
           const myRoleCard = mySeat && mySeat.role !== 'none' ? ROLE_CARDS[mySeat.role] : undefined
           return (
-            <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,1fr)_19rem]">
-              <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
-                <div className="@container-size relative grid min-h-52 flex-1 place-items-center overflow-hidden rounded-xl border bg-card/40">
+            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_19rem] lg:min-h-0 lg:flex-1">
+              <div className="flex min-w-0 flex-col gap-2.5">
+                <div className="@container-size relative grid h-[clamp(9rem,54vw,18rem)] place-items-center overflow-hidden rounded-xl border bg-card/40 lg:min-h-52 lg:flex-1">
                   <div className="w-full max-w-[150cqh] overflow-hidden rounded-lg">
                     <Scene game={null} />
                   </div>
                 </div>
                 <Seats game={game} compact tableMode={tableMode} />
               </div>
-              <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto md:pr-0.5">
+              <aside className="flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:pr-0.5">
                 <section className="rounded-xl border bg-card p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-medium text-primary">{MODE_INFO[tableMode].label}</p>
@@ -834,7 +748,7 @@ export default function App() {
                       <span className="text-xs text-muted-foreground">{myRoleCard.when}</span>
                     </div>
                     <div className="mt-3 flex items-start gap-3">
-                      <img src={myRoleCard.art} alt="" className="size-12 shrink-0 rounded-lg bg-secondary object-cover object-top" />
+                      <img src={myRoleCard.thumb} alt="" className="size-12 shrink-0 rounded-lg bg-secondary object-cover object-top" />
                       <div className="min-w-0">
                         <div className="font-semibold leading-tight">{myRoleCard.name}</div>
                         <p className="mt-1 text-[13px] leading-snug text-pretty text-muted-foreground">{myRoleCard.passive}</p>
@@ -856,21 +770,23 @@ export default function App() {
           )
         })() : (
           <>
-            <h1 className="mb-4 pt-2 font-display text-3xl text-balance sm:mb-5 sm:pt-4 sm:text-5xl">
+            <h1 className="mb-3 pt-1 font-display text-3xl text-balance sm:mb-4 sm:text-4xl">
               {t('Auction lobby', '拍卖大厅')}
             </h1>
-            <div className="space-y-6">
+            <div className="space-y-4">
               <section aria-labelledby="pick-table">
                 <h2 id="pick-table" className="mb-2.5 text-lg font-semibold">{t('Choose a table', '选择牌桌')}</h2>
                 <ModePicker mode={mode} setMode={setMode} waiting={isConnected ? chain.waiting : undefined} />
               </section>
-              <section aria-labelledby="pick-role" className="border-t pt-5">
-                <h2 id="pick-role" className="text-lg font-semibold">{t('Choose a role', '选择角色')}</h2>
-                <p className="mt-1 mb-3 text-sm text-pretty text-muted-foreground">{t('Everyone sees your role. Its clues are private to you.', '角色公开，角色提供的线索只有你能看到。')}</p>
+              <section aria-labelledby="pick-role">
+                <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <h2 id="pick-role" className="text-lg font-semibold">{t('Choose a role', '选择角色')}</h2>
+                  <p className="text-sm text-pretty text-muted-foreground">{t('Everyone sees your role. Its clues are private to you.', '角色公开，角色提供的线索只有你能看到。')}</p>
+                </div>
                 <RolePicker role={role} setRole={setRole} />
               </section>
               {chain.scoutTools !== false && (
-                <section aria-labelledby="pick-scout" className="border-t pt-5">
+                <section aria-labelledby="pick-scout">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 id="pick-scout" className="text-lg font-semibold">{t('Tool before round 1', '首轮情报道具')}</h2>
                     <span className="text-[13px] text-muted-foreground">
@@ -928,7 +844,7 @@ export default function App() {
                     </Button>
                   ) : (
                     <Button size="lg" className="h-10 px-3" loading={chain.pendingAction === 'join'} disabled={chain.busy || chain.wrongNetwork || chain.tickets === undefined} onClick={() => chain.join(mode, role, firstPick)}>
-                      {t('Take a seat as', '入座：')} {ROLE_CARDS[role as Exclude<Role, 'none'>].name}
+                      {t('Take a seat as', '入座：')} {ROLE_CARDS[role].name}
                       <ArrowRight aria-hidden />
                     </Button>
                   )

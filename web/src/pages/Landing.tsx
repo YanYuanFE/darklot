@@ -151,7 +151,7 @@ export function Landing() {
               const c = ROLE_CARDS[r]
               return (
                 <li key={r} className="w-36 shrink-0 snap-center overflow-hidden rounded-lg border bg-card lg:w-auto">
-                  <img src={c.art} alt="" title={c.bio} className="aspect-[4/3] w-full border-b object-cover object-[center_26%]" loading="lazy" />
+                  <img src={c.thumb} srcSet={`${c.thumb} 1x, ${c.art} 2x`} alt="" title={c.bio} className="aspect-[4/3] w-full border-b object-cover object-[center_26%]" loading="lazy" />
                   <div className="p-3">
                     <h3 className="font-semibold leading-tight">{c.name}</h3>
                     <p className="mt-1.5 text-sm leading-snug text-muted-foreground">{c.passive}</p>

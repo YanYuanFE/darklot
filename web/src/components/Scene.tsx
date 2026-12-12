@@ -1,10 +1,10 @@
+import { preload } from 'react-dom'
 import { Eye, Lock } from 'lucide-react'
-import { SLOTS, TIER_NAMES, itemKind, type Item, type Tier } from '@/game/engine.ts'
+import { SLOTS, TIER_NAMES, type Item, type Tier } from '@/game/engine.ts'
+import { itemArt, TIER_COLOR } from '@/game/content.ts'
 import { describe, describeTier, type Game } from '@/game/table.ts'
 import { t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
-
-export const TIER_COLOR = ['#7D8790', '#8FA86B', '#4FB3BF', '#F2A541']
 
 const STENCIL = "'Saira Stencil One', sans-serif"
 const TARP_SEAM = 'M34 238 Q47 253 125 257 Q235 270 332 282 Q377 286 415 256 Q449 230 473 199'
@@ -14,7 +14,7 @@ const PLACES = Array.from({ length: SLOTS }, (_, i) =>
   i < 4 ? { cx: 378 + i * 260, base: 668, size: 215 } : { cx: 273 + (i - 4) * 330, base: 935, size: 270 },
 )
 
-function Crate({ slot, item, tier, highlight }: { slot: number; item?: Item; tier?: Tier; highlight?: string }) {
+function Crate({ slot, item, tier, highlight, active }: { slot: number; active: boolean; item?: Item; tier?: Tier; highlight?: string }) {
   const { cx, base, size } = PLACES[slot]
   const x = cx - size / 2
   const y = base - size * 0.95
@@ -24,11 +24,11 @@ function Crate({ slot, item, tier, highlight }: { slot: number; item?: Item; tie
     <g aria-label={label}>
       <title>{label}</title>
       <ellipse cx={cx} cy={base - size * 0.04} rx={size * 0.52} ry={size * 0.1} fill="#000" opacity="0.55" filter="url(#soft)" />
-      <image href="/art/crate-open.png" x={x} y={y} width={size} height={size} />
+      {active && <image href="/art/optimized/crate-open.webp" x={x} y={y} width={size} height={size} />}
       {item && (
         <g className="crate-contents">
-          {item.tier === 3 && <ellipse cx={cx} cy={y + size * 0.3} rx={size * 0.55} ry={size * 0.45} fill="url(#relicGlow)" />}
-          <image href={`/art/item-${item.tier}-${itemKind(item)}.png`} x={cx - size * 0.33} y={y - size * 0.04} width={size * 0.66} height={size * 0.66} />
+          {item.tier === 3 && !item.fake && <ellipse className="relic-light" cx={cx} cy={y + size * 0.3} rx={size * 0.55} ry={size * 0.45} fill="url(#relicGlow)" />}
+          <image href={itemArt(item)} x={cx - size * 0.33} y={y - size * 0.04} width={size * 0.66} height={size * 0.66} />
           <rect x={cx - size * 0.3} y={y + size * 0.62} width={size * 0.42} height={size * 0.23} rx={size * 0.03} fill={TIER_COLOR[item.tier]} />
           <text x={cx - size * 0.09} y={y + size * 0.795} textAnchor="middle" fontSize={size * 0.18} fontFamily={STENCIL} fill="#0E1B24">
             {item.value}
@@ -37,7 +37,7 @@ function Crate({ slot, item, tier, highlight }: { slot: number; item?: Item; tie
       )}
 
       <g className="tarp" style={{ transform: item ? `translateY(${-size * 0.22}px)` : undefined, opacity: item ? 0 : 1 }}>
-        <image href="/art/crate-covered.png" x={x} y={y} width={size} height={size} />
+        <image href="/art/optimized/crate-covered.webp" x={x} y={y} width={size} height={size} />
         <text
           x={cx - size * 0.1}
           y={y + size * 0.48}
@@ -75,20 +75,29 @@ function Crate({ slot, item, tier, highlight }: { slot: number; item?: Item; tie
   )
 }
 
-export function Scene({ game, highlights }: { game: Game | null; highlights?: ReadonlyMap<number, string> }) {
+export function Scene({ game, highlights, selected, onSelect }: {
+  game: Game | null
+  highlights?: ReadonlyMap<number, string>
+  selected?: number | null
+  onSelect?: (slot: number) => void
+}) {
   const intel = game?.intels[game.me]
   const known = intel?.known ?? {}
   const opening = game?.phase === 'opening' || game?.phase === 'settled'
   const hammer = game?.phase === 'resolving'
+  // Preload the public lot during the first tarp lift, never while bidding.
+  if (game?.phase === 'opening') {
+    for (const item of game.lot) preload(itemArt(item), { as: 'image' })
+  }
   const crates = PLACES.map(({ cx, base, size }, slot) => {
     const item = opening ? (slot < game.opened || game.phase === 'settled' ? game.lot[slot] : undefined) : known[slot]
     const tier = opening || item ? undefined : intel?.tiers[slot]
     const isPublic = item ? game?.publicSlot === slot : game?.publicTierSlot === slot
-    return { slot, cx, top: base - size * 0.95, item, tier, isPublic }
+    return { slot, cx, size, top: base - size * 0.95, item, tier, isPublic }
   })
 
   return (
-    <div className="relative">
+    <div className="relative @container">
       <svg viewBox="0 0 1536 1024" className="block w-full rounded-lg" role="img" aria-label={t('Dockside warehouse with eight crates', '八只货箱摆在夜间码头仓库')}>
         <defs>
           <radialGradient id="relicGlow">
@@ -100,14 +109,14 @@ export function Scene({ game, highlights }: { game: Game | null; highlights?: Re
           <filter id="seamGlow"><feGaussianBlur stdDeviation="9" /></filter>
         </defs>
 
-        <image href="/art/warehouse.jpg" width="1536" height="1024" />
+        <image href="/art/optimized/warehouse.webp" width="1536" height="1024" />
 
         {/* The auctioneer stands behind the lot; both poses stay mounted so the swap never flickers. */}
-        <image href="/art/auctioneer-idle.png" x="608" y="238" width="320" height="320" opacity={hammer ? 0 : 1} />
-        <image href="/art/auctioneer-raised.png" x="608" y="238" width="320" height="320" opacity={hammer ? 1 : 0} />
+        <image href="/art/optimized/auctioneer-idle.webp" x="608" y="238" width="320" height="320" opacity={hammer ? 0 : 1} />
+        {game && <image href="/art/optimized/auctioneer-raised.webp" x="608" y="238" width="320" height="320" opacity={hammer ? 1 : 0} />}
 
         {crates.map(({ slot, item, tier }) => (
-          <Crate key={slot} slot={slot} item={item} tier={tier} highlight={opening ? undefined : highlights?.get(slot)} />
+          <Crate key={slot} active={!!game} slot={slot} item={item} tier={tier} highlight={opening ? undefined : highlights?.get(slot)} />
         ))}
 
         <ellipse className="fog" cx="380" cy="900" rx="430" ry="60" fill="#9FB6BF" opacity="0.1" filter="url(#soft)" pointerEvents="none" />
@@ -119,38 +128,49 @@ export function Scene({ game, highlights }: { game: Game | null; highlights?: Re
           <polygon className="sweep" points="768,520 380,1024 1156,1024" fill="#DDEBEE" opacity="0.22" filter="url(#haze)" style={{ mixBlendMode: 'screen' }} pointerEvents="none" />
         )}
       </svg>
-      {crates.map(({ slot, cx, top, item, tier, isPublic }) => {
+      {onSelect && crates.map(({ slot, cx, size, top, item, tier, isPublic }) => {
         const quality = item?.tier ?? tier
-        if (quality === undefined || (opening && !item?.fake)) return null
         const VisibilityIcon = isPublic ? Eye : Lock
         const visibility = isPublic ? t('Public', '公开') : t('Only you', '仅你可见')
-        const label = item
-          ? item.fake ? t('Forgery', '赝品') : t('Genuine', '真品')
-          : TIER_NAMES[quality]
-        const highlighted = !opening && highlights?.has(slot)
+        const description = item ? describe(slot, item)
+          : tier !== undefined ? describeTier(slot, tier)
+          : t(`Crate ${slot + 1}, sealed`, `${slot + 1} 号箱，未开`)
+        const label = opening || quality === undefined ? description : `${description} · ${visibility}`
+        const highlighted = selected === slot || highlights?.has(slot)
         return (
-          <span
+          <button
             key={slot}
-            className={cn(
-              'absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-0.5 whitespace-nowrap rounded-sm border bg-background px-1 py-0.5 text-[10px] leading-tight font-semibold text-foreground sm:gap-1 sm:px-1.5 sm:text-xs',
-              item && 'crate-contents',
-            )}
+            type="button"
+            className="crate-target"
             style={{
-              left: `${(cx / 1536) * 100}%`,
-              top: `${(top / 1024) * 100}%`,
-              borderColor: highlighted ? 'var(--primary)' : item?.fake ? 'var(--destructive)' : TIER_COLOR[quality],
+              left: `${cx / 1536 * 100}%`,
+              top: `${top / 1024 * 100}%`,
+              width: `${size / 1536 * 100}%`,
+              height: `${size * 0.9 / 1024 * 100}%`,
             }}
-            title={opening ? label : `${item ? describe(slot, item) : describeTier(slot, quality)} · ${visibility}`}
+            aria-label={label}
+            title={label}
+            aria-pressed={selected === slot}
+            disabled={opening && !item}
+            onClick={() => onSelect(slot)}
           >
-            {!opening && (
-              <>
-                <VisibilityIcon className="size-2.5 shrink-0 sm:size-3" aria-hidden="true" />
-                <span className="sr-only">{visibility}</span>
-              </>
+            {opening && item?.fake && <span aria-hidden className="fake-stamp">{t('Forgery', '赝品')}</span>}
+            {!opening && quality !== undefined && (
+              <span
+                aria-hidden
+                className={cn('crate-label', item && 'crate-contents')}
+                style={{ borderColor: item?.fake ? '#ec907e' : highlighted ? 'var(--primary)' : TIER_COLOR[quality] }}
+              >
+                <VisibilityIcon className="size-3 shrink-0" />
+                <span className="crate-short" style={{ color: item?.fake ? '#ff9c88' : TIER_COLOR[quality] }}>
+                  {item ? item.fake ? t('Fake', '赝品') : t('Real', '真品') : quality === 1 ? t('Com.', '寻常') : TIER_NAMES[quality]}
+                </span>
+                <span className="crate-long">
+                  {item ? `#${slot + 1} ${item.fake ? t('Forgery', '赝品') : t('Genuine', '真品')}` : TIER_NAMES[quality]}
+                </span>
+              </span>
             )}
-            {item && !opening && <span className="text-muted-foreground">#{slot + 1}</span>}
-            {label}
-          </span>
+          </button>
         )
       })}
     </div>

@@ -38,14 +38,14 @@ export function SiteHeader({ current, children, compact }: { current: Page; chil
         <Mark className={cn('size-7 sm:size-8', play && 'max-[360px]:size-5')} />
         DarkLot
       </Link>
-      <nav aria-label={t('Site', '站点导航')} className={cn('order-2 flex w-full items-stretch gap-1 border-b max-sm:justify-between sm:gap-3 lg:order-1 lg:w-auto lg:flex-1 lg:border-0', compact && 'max-sm:hidden')}>
+      <nav aria-label={t('Site', '站点导航')} className={cn('order-2 flex w-full items-stretch gap-1 border-b max-sm:justify-between max-[375px]:gap-0 sm:gap-3 lg:order-1 lg:w-auto lg:flex-1 lg:border-0', compact && 'max-lg:hidden')}>
         {LINKS.map((l) => (
           <Link
             key={l.page}
             href={l.href}
             aria-current={current === l.page ? 'page' : undefined}
             className={cn(
-              'flex items-center justify-center whitespace-nowrap border-b-2 px-1.5 pb-2 pt-1.5 text-[13px] font-medium transition-[color,border-color] duration-150 ease-out hover:text-foreground sm:px-2 sm:text-sm',
+              'flex items-center justify-center whitespace-nowrap border-b-2 px-1.5 pb-2 pt-1.5 text-[13px] font-medium transition-[color,border-color] duration-150 ease-out hover:text-foreground max-[375px]:px-0.5 max-[375px]:text-xs sm:px-2 sm:text-sm',
               current === l.page ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground',
             )}
           >
@@ -54,7 +54,7 @@ export function SiteHeader({ current, children, compact }: { current: Page; chil
         ))}
       </nav>
       {children && (
-        <div className={cn('order-3 w-full justify-end lg:order-2 lg:w-auto', compact ? 'hidden md:flex' : 'flex')}>
+        <div className={cn('order-3 w-full justify-end lg:order-2 lg:w-auto', compact ? 'hidden lg:flex' : 'flex')}>
           {children}
         </div>
       )}
@@ -69,7 +69,7 @@ export function SiteHeader({ current, children, compact }: { current: Page; chil
         <ConnectButton
           label={t('Wallet', '钱包')}
           showBalance={false}
-          chainStatus={play ? { smallScreen: 'name', largeScreen: 'full' } : 'icon'}
+          chainStatus={play ? { smallScreen: 'icon', largeScreen: 'full' } : 'icon'}
           accountStatus="avatar"
         />
       </div>

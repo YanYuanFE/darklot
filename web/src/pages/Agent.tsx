@@ -165,7 +165,7 @@ export function Agent() {
             <CodeSnippet label={t('One-shot Agent prompt', '一键启动提示词')} code={AGENT_PROMPT} wrap />
           </div>
 
-          <div className="mt-6 grid gap-5 lg:grid-cols-2">
+          <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div className="flex flex-col gap-2.5">
               <h3 className="text-base font-semibold">
                 {t('2. Fund Sepolia gas (~0.02 ETH, one-time)', '2. 给 Agent 钱包准备少量 Sepolia ETH（约 0.02 ETH）')}

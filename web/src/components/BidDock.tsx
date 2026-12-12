@@ -65,8 +65,8 @@ export function BidDock({ game, seconds, rules, bid, stage, error, busy, submitt
       className="bg-background pb-[env(safe-area-inset-bottom)] sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
       <div className="mx-auto w-full max-w-6xl sm:px-4">
-        <div className="border-t border-primary/45 bg-card px-3 py-2 sm:rounded-xl sm:border sm:px-4 sm:py-3">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+        <div className="bid-bar border-t border-primary/45 bg-card px-3 py-2 sm:rounded-xl sm:border sm:px-4 sm:py-3">
+        <div className="bid-timer mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
           <span className="flex items-center gap-2 font-semibold">
             <Lock className="size-3.5 text-primary" aria-hidden />
             {t(`Round ${game.round}/${ROUNDS}`, `第 ${game.round}/${ROUNDS} 轮`)}
@@ -83,13 +83,13 @@ export function BidDock({ game, seconds, rules, bid, stage, error, busy, submitt
 
         {canEdit ? (
           <form
-            className="grid items-center gap-x-5 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(18rem,1fr)]"
+            className="grid items-center gap-x-5 gap-y-2 sm:grid-cols-[minmax(0,1fr)_max-content] lg:grid-cols-2"
             onSubmit={(event) => {
               event.preventDefault()
               if (valid && !locked) bid(amount)
             }}
           >
-            <div className="flex min-w-0 items-stretch gap-1.5 sm:col-start-2 sm:row-start-1 sm:gap-2 sm:justify-self-end">
+            <div className="bid-actions flex min-w-0 items-stretch gap-1.5 sm:col-start-2 sm:row-start-1 sm:gap-2 sm:justify-self-end">
               <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2 focus-within:border-primary sm:flex-none sm:gap-2 sm:px-3">
                 <label htmlFor="bid-amount" className="shrink-0 text-xs text-muted-foreground">{t('Bid', '出价')}</label>
                 <Input
