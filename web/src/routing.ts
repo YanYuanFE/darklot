@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 const navigation = new EventTarget()
-const legacyRoute = /^#(\/(?:play\/?|warehouse\/?|leaderboard\/?|docs(?:\/[a-z0-9-]+)?\/?)?)(\?.*)?$/
+const legacyRoute = /^#(\/(?:play\/?|warehouse\/?|leaderboard\/?|agent\/?|docs(?:\/[a-z0-9-]+)?\/?)?)(\?.*)?$/
 
 export function migrateHashRoute() {
   if (location.pathname !== '/') return

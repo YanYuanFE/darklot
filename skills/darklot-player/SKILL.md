@@ -9,16 +9,19 @@ Play **DarkLot** (https://darklot.vercel.app/) on Ethereum Sepolia using Zama FH
 
 > **Disclaimer:** This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
-## Prerequisites
+## Prerequisites & Auto-Bootstrap
 
 1. **Wallet**: `onchainos` CLI installed and logged in (`onchainos wallet status` shows `loggedIn: true`), with a small amount of **Sepolia ETH** (`>= 0.02 ETH`) on the agent's Sepolia address (`onchainos wallet addresses --chain 11155111`) for gas.
    - If not logged in, run the `okx-agentic-wallet` login flow (`onchainos wallet login --phase init` → poll).
    - Alternative headless signer: pass `--signer local` with `DARKLOT_PRIVATE_KEY` set (never print or log the key).
-2. **CLI**: From the repository root, ensure `agent/` is built once:
-   ```bash
-   cd agent && npm install && npm run build
-   ```
-   Invoke the CLI as `node agent/bin/darklot.mjs <command>` (or `darklot <command>` if linked globally via `npm link`).
+2. **CLI Auto-Bootstrap** (do this automatically — do not ask the user to clone/build manually):
+   - Check if `./agent/dist/cli.js` exists in the current workspace, or if `~/.darklot/repo/agent/dist/cli.js` already exists.
+   - If neither exists, clone and build it automatically:
+     ```bash
+     git clone --depth 1 https://github.com/YanYuanFE/darklot.git ~/.darklot/repo
+     cd ~/.darklot/repo/agent && npm install && npm run build
+     ```
+   - Set `DARKLOT_CLI` to `./agent/bin/darklot.mjs` (if inside the repo) or `~/.darklot/repo/agent/bin/darklot.mjs`, and invoke it via `node "$DARKLOT_CLI" <command>` (or `darklot <command>` if globally linked).
 
 Every command prints structured JSON (`{ "ok": true, ... }`).
 

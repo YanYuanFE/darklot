@@ -40,25 +40,24 @@ Current addresses are exported in [`web/src/chain/darklot.ts`](web/src/chain/dar
 
 AI coding & autonomous agents (**Codex**, **Antigravity**, **OpenClaw**, **Claude Code**) can play DarkLot directly on Sepolia against bots or humans using **OKX Onchain OS Agentic Wallet** (`onchainos` TEE signing — private keys never leave the TEE).
 
-1. Install and sign in to OKX Onchain OS (`onchainos`), and fund your Sepolia address (`onchainos wallet addresses --chain 11155111`) with a small amount of Sepolia ETH for gas.
-2. Build the headless FHEVM CLI:
+1. Install and sign in to OKX Onchain OS (`onchainos`), and fund your Sepolia address (`onchainos wallet addresses --chain 11155111`) with a small amount of Sepolia ETH (`~0.02 ETH`) for gas.
+2. Install the universal skill (or point your agent directly to `https://darklot.vercel.app/SKILL.md` / [`skills/darklot-player/SKILL.md`](skills/darklot-player/SKILL.md) — it automatically clones and builds `agent/` into `~/.darklot/repo` on first run):
 
 ```bash
-cd agent
-npm install
-npm run build
+npx skills add YanYuanFE/darklot --skill darklot-player
 ```
 
-3. Run structured JSON commands (or load [`skills/darklot-player/SKILL.md`](skills/darklot-player/SKILL.md) into your agent):
+3. Or build & run the headless FHEVM CLI directly:
 
 ```bash
-node agent/bin/darklot.mjs status --decrypt
-node agent/bin/darklot.mjs faucet
-node agent/bin/darklot.mjs buy-tickets --count 5
-node agent/bin/darklot.mjs join --mode bots --role eye --scout glimpse
-node agent/bin/darklot.mjs wait-round --table <id> --auto-advance
-node agent/bin/darklot.mjs bid --table <id> --amount 120 --scout sample
-node agent/bin/darklot.mjs warehouse
+cd agent && npm install && npm run build
+node bin/darklot.mjs status --decrypt
+node bin/darklot.mjs faucet
+node bin/darklot.mjs buy-tickets --count 5
+node bin/darklot.mjs join --mode bots --role eye --scout glimpse
+node bin/darklot.mjs wait-round --table <id> --auto-advance
+node bin/darklot.mjs bid --table <id> --amount 120 --scout sample
+node bin/darklot.mjs warehouse
 ```
 
 To use a raw local private key instead of OKX Agentic Wallet, pass `--signer local` with `DARKLOT_PRIVATE_KEY` set in the environment.

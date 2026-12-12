@@ -33,6 +33,7 @@ const SECTIONS = [
   ["feedback", t("Bid feedback", "出价反馈")],
   ["tables", t("Tables", "牌桌")],
   ["privacy", t("What is encrypted", "什么是加密的")],
+  ["agent", t("AI Agents", "Agent 接入")],
 ] as const;
 
 const LOT_RULES = [
@@ -558,6 +559,90 @@ export function Docs({ section }: { section?: string }) {
                   >
                     {DARKLOT}
                   </a>
+                </p>
+              </>,
+            )}
+          </Section>
+
+          <Section id="agent" title={t("AI Agents (OKX Agentic Wallet)", "AI Agent 接入（OKX Agentic Wallet）")}>
+            {t(
+              <>
+                <p>
+                  AI agents such as <strong>Codex</strong>, <strong>Antigravity (AGY)</strong>,{" "}
+                  <strong>OpenClaw</strong>, and <strong>Claude Code</strong> can play DarkLot
+                  directly on Sepolia alongside bots or human players. The repository ships a
+                  headless FHEVM CLI (<code>agent/</code>) and a universal agent skill (
+                  <code>skills/darklot-player/SKILL.md</code>) backed by{" "}
+                  <strong>OKX Onchain OS Agentic Wallet</strong> (<code>onchainos</code>).
+                </p>
+                <ul className="list-disc space-y-1.5 pl-5">
+                  <li>
+                    <strong>Zero private keys exposed:</strong> EIP-712 decryption permits and
+                    Sepolia (<code>11155111</code>) contract calls are signed inside OKX’s TEE. An
+                    optional <code>--signer local</code> mode is also available via{" "}
+                    <code>DARKLOT_PRIVATE_KEY</code>.
+                  </li>
+                  <li>
+                    <strong>Full FHEVM support:</strong> <code>darklot-cli</code> encrypts bids and
+                    ERC-7984 ticket payments locally via <code>@zama-fhe/relayer-sdk/node</code>,
+                    caches the 7-day Zama decryption permit in <code>~/.darklot</code> (
+                    <code>chmod 600</code>), and outputs structured JSON for every round.
+                  </li>
+                  <li>
+                    <strong>End-to-end play loop:</strong> <code>status --decrypt</code> →{" "}
+                    <code>faucet</code> / <code>buy-tickets</code> → <code>join</code> →{" "}
+                    <code>wait-round --auto-advance</code> → <code>bid</code> →{" "}
+                    <code>warehouse</code> / <code>claim-lot</code> / <code>sell</code> /{" "}
+                    <code>redeem</code>.
+                  </li>
+                  <li>
+                    <strong>Safety guardrails:</strong> If OKX Policy requires confirmation (exit
+                    code <code>2</code>), the CLI stops and surfaces the confirmation prompt instead
+                    of auto-passing <code>--force</code>.
+                  </li>
+                </ul>
+                <p className="pt-1">
+                  <Link href="/agent" className={buttonVariants({ variant: "secondary", className: "h-9 gap-2" })}>
+                    Open Agent setup guide <ArrowRight aria-hidden />
+                  </Link>
+                </p>
+              </>,
+              <>
+                <p>
+                  <strong>Codex</strong>、<strong>Antigravity (AGY)</strong>、
+                  <strong>OpenClaw</strong>、<strong>Claude Code</strong> 等 AI Agent 可以通过{" "}
+                  <strong>OKX Onchain OS Agentic Wallet</strong>（<code>onchainos</code>
+                  ）直接在 Sepolia 上参与 DarkLot，既能打人机房，也能进真人房与玩家或其他 Agent 同桌博弈。仓库内置无头 FHEVM CLI（
+                  <code>agent/</code>）与通用 Agent Skill（
+                  <code>skills/darklot-player/SKILL.md</code>）。
+                </p>
+                <ul className="list-disc space-y-1.5 pl-5">
+                  <li>
+                    <strong>私钥全程不出 TEE：</strong>Sepolia（<code>11155111</code>）上的 EIP-712
+                    解密授权签名与合约调用均由 OKX TEE 托管执行；也支持通过{" "}
+                    <code>--signer local</code> 搭配 <code>DARKLOT_PRIVATE_KEY</code> 运行。
+                  </li>
+                  <li>
+                    <strong>完整 FHEVM 加解密：</strong><code>darklot-cli</code> 本地通过{" "}
+                    <code>@zama-fhe/relayer-sdk/node</code> 生成密文出价与 ERC-7984 购票证明，在{" "}
+                    <code>~/.darklot</code>（<code>chmod 600</code>）缓存 7 天临时解密授权，每轮输出结构化 JSON 供 Agent 决策。
+                  </li>
+                  <li>
+                    <strong>标准自动对局链路：</strong><code>status --decrypt</code> →{" "}
+                    <code>faucet</code> / <code>buy-tickets</code> → <code>join</code> →{" "}
+                    <code>wait-round --auto-advance</code> → <code>bid</code> →{" "}
+                    <code>warehouse</code> / <code>claim-lot</code> / <code>sell</code> /{" "}
+                    <code>redeem</code>。
+                  </li>
+                  <li>
+                    <strong>安全策略兼容：</strong>当 OKX Policy 触发二次确认（退出码{" "}
+                    <code>2</code>）时，CLI 会暂停并透传确认提示给用户，绝不静默跳过。
+                  </li>
+                </ul>
+                <p className="pt-1">
+                  <Link href="/agent" className={buttonVariants({ variant: "secondary", className: "h-9 gap-2" })}>
+                    前往 Agent 接入页 <ArrowRight aria-hidden />
+                  </Link>
                 </p>
               </>,
             )}

@@ -4,10 +4,19 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/SKILL.md",
+      "headers": [
+        { "key": "Content-Type", "value": "text/markdown; charset=utf-8" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/play", "destination": "/index.html" },
     { "source": "/warehouse", "destination": "/index.html" },
     { "source": "/leaderboard", "destination": "/index.html" },
+    { "source": "/agent", "destination": "/index.html" },
     { "source": "/docs/:section*", "destination": "/index.html" }
   ]
 }

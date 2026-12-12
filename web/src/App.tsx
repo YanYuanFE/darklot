@@ -646,6 +646,7 @@ export default function App() {
                   <nav aria-label={t('Site', '站点导航')} className="flex flex-wrap gap-2 border-t pt-3 sm:hidden">
                     <Link href="/warehouse" className={buttonVariants({ variant: 'secondary' })}>{t('My Warehouse', '我的仓库')}</Link>
                     <Link href="/leaderboard" className={buttonVariants({ variant: 'secondary' })}>{t('Leaderboard', '排行榜')}</Link>
+                    <Link href="/agent" className={buttonVariants({ variant: 'secondary' })}>Agent</Link>
                     <Link href="/docs" className={buttonVariants({ variant: 'secondary' })}>{t('Rules', '规则')}</Link>
                   </nav>
                 </div>

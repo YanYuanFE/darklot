@@ -4,12 +4,13 @@ import { lang, setLang, t } from '@/i18n.ts'
 import { cn } from '@/lib/utils'
 import { Link } from './Link'
 
-export type Page = 'home' | 'play' | 'warehouse' | 'docs' | 'board'
+export type Page = 'home' | 'play' | 'warehouse' | 'board' | 'agent' | 'docs'
 
 const LINKS: { page: Page; href: string; label: string }[] = [
   { page: 'play', href: '/play', label: t('Lobby', '拍卖大厅') },
   { page: 'warehouse', href: '/warehouse', label: t('My Warehouse', '我的仓库') },
   { page: 'board', href: '/leaderboard', label: t('Leaderboard', '排行榜') },
+  { page: 'agent', href: '/agent', label: 'Agent' },
   { page: 'docs', href: '/docs', label: t('Rules', '规则') },
 ]
 
